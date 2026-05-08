@@ -14,6 +14,7 @@ class Settings:
     wechat_answer_max_chars: int = 580
     admin_username: str = "admin"
     admin_password_hash: str = ""
+    jwt_secret: str = "change-me-jwt-secret"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -25,4 +26,5 @@ class Settings:
             wechat_answer_max_chars=int(os.getenv("WECHAT_ANSWER_MAX_CHARS", "580")),
             admin_username=os.getenv("ADMIN_USERNAME", "admin"),
             admin_password_hash=os.getenv("ADMIN_PASSWORD_HASH", ""),
+            jwt_secret=os.getenv("JWT_SECRET", "change-me-jwt-secret"),
         )
