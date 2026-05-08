@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+
+# Environment secrets
+.env
+
+# Runtime data
+data/
+
+# Vendored dependencies
+.codex_deps/
+
+# Claude Code
+.claude/
+
+# Playwright MCP
+.playwright-mcp/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Project documents (local only)
+*.docx
