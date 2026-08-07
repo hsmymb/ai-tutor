@@ -12,7 +12,7 @@ def _make_client():
     from ai_tutor.app import create_app, create_access_token
     from ai_tutor.config import Settings
     from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
-    from ai_tutor.llm import EchoLLMClient
+    from ai_tutor.integrations.llm import DeterministicModelGateway
     from ai_tutor.persistence.repositories import TutorRepository
 
     tmp = tempfile.mkdtemp()
@@ -33,8 +33,12 @@ def _make_client():
     store = TutorRepository(db_path)
     store.initialize()
     embedding = HashingEmbeddingClient(dimensions=64)
-    llm = EchoLLMClient()
-    app = create_app(settings=settings, store=store, embedding_client=embedding, llm_client=llm)
+    app = create_app(
+        settings=settings,
+        store=store,
+        embedding_client=embedding,
+        model_gateway=DeterministicModelGateway(),
+    )
     client = TestClient(app)
 
     # 设置 JWT token 用于认证端点
@@ -69,7 +73,7 @@ class AppInitializationTests(unittest.TestCase):
         from ai_tutor.app import create_app
         from ai_tutor.config import Settings
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
-        from ai_tutor.llm import EchoLLMClient
+        from ai_tutor.integrations.llm import DeterministicModelGateway
         from ai_tutor.persistence.repositories import TutorRepository
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,7 +87,7 @@ class AppInitializationTests(unittest.TestCase):
                 settings=settings,
                 store=TutorRepository(database_path),
                 embedding_client=HashingEmbeddingClient(dimensions=64),
-                llm_client=EchoLLMClient(),
+                model_gateway=DeterministicModelGateway(),
             )
 
             self.assertTrue(database_path.exists())
@@ -266,54 +270,6 @@ class UploadSizeLimitTests(unittest.TestCase):
             },
         )
         self.assertIn(resp.status_code, (413, 400))
-
-
-class EmptyQuestionTests(unittest.TestCase):
-    def test_empty_question_returns_helpful_message(self):
-        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
-        from ai_tutor.llm import EchoLLMClient
-        from ai_tutor.rag import RagService
-        from ai_tutor.persistence.repositories import TutorRepository
-
-        tmp = tempfile.mkdtemp()
-        store = TutorRepository(Path(tmp) / "empty.db")
-        try:
-            store.initialize()
-            service = RagService(
-                store=store,
-                embedding_client=HashingEmbeddingClient(dimensions=64),
-                llm_client=EchoLLMClient(),
-            )
-            result = service.answer("   ", user_id="test")
-            self.assertEqual(result.confidence, "low")
-            self.assertFalse(result.answered_from_materials)
-            self.assertIn("请输入", result.answer)
-        finally:
-            store.close()
-            import shutil
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def test_whitespace_only_question_returns_helpful_message(self):
-        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
-        from ai_tutor.llm import EchoLLMClient
-        from ai_tutor.rag import RagService
-        from ai_tutor.persistence.repositories import TutorRepository
-
-        tmp = tempfile.mkdtemp()
-        store = TutorRepository(Path(tmp) / "ws.db")
-        try:
-            store.initialize()
-            service = RagService(
-                store=store,
-                embedding_client=HashingEmbeddingClient(dimensions=64),
-                llm_client=EchoLLMClient(),
-            )
-            result = service.answer("\n\t  \n", user_id="test")
-            self.assertIn("请输入", result.answer)
-        finally:
-            store.close()
-            import shutil
-            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

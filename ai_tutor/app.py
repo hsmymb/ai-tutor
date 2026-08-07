@@ -28,7 +28,7 @@ from .api.routes.review import create_review_router
 from .api.routes.student import create_student_router
 from .api.routes.wechat import create_wechat_router
 from .config import Settings
-from .integrations.llm import DeterministicModelGateway, ModelGateway, default_model_gateway
+from .integrations.llm import ModelGateway, default_model_gateway
 from .integrations.miniprogram import MiniProgramClient
 from .integrations.wechat import WeChatCrypto
 from .observability import TelemetryRecorder
@@ -44,7 +44,6 @@ def create_app(
     settings: Settings | None = None,
     store: TutorRepository | None = None,
     embedding_client: EmbeddingClient | None = None,
-    llm_client: Any | None = None,
     model_gateway: ModelGateway | None = None,
     agent_application: AgentApplication | Any | None = None,
 ) -> FastAPI:
@@ -52,9 +51,7 @@ def create_app(
     repository = store or TutorRepository(settings.database_path)
     embedding_client = embedding_client or default_embedding_client()
     analytics = AnalyticsRepository(repository)
-    gateway = model_gateway or (
-        DeterministicModelGateway() if llm_client is not None else default_model_gateway()
-    )
+    gateway = model_gateway or default_model_gateway()
     telemetry = TelemetryRecorder(repository)
     retrieval = RetrievalService(
         store=repository,

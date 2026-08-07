@@ -160,7 +160,9 @@ class _FallbackLLMClient:
         try:
             return _strip_disclaimer(self.primary.generate_answer(question, context_chunks, topic))
         except Exception as exc:
-            logging.getLogger("ai_tutor.llm").warning("主 LLM 调用失败，降级到备用: %s", exc)
+            logging.getLogger("ai_tutor.integrations.llm").warning(
+                "主 LLM 调用失败，降级到备用: %s", exc
+            )
             return _strip_disclaimer(self.fallback.generate_answer(question, context_chunks, topic))
 
 
@@ -377,7 +379,9 @@ class DeepSeekModelGateway:
                     continue
                 break
 
-        logging.getLogger("ai_tutor.llm").warning("DeepSeek gateway fallback: %s", last_error)
+        logging.getLogger("ai_tutor.integrations.llm").warning(
+            "DeepSeek gateway fallback: %s", last_error
+        )
         fallback = self.fallback or DeterministicModelGateway()
         return fallback.invoke(messages, tools)
 

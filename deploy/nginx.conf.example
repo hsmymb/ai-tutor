@@ -30,6 +30,11 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # 旧管理页入口统一跳转到 Vue 后台问答页
+    location = /admin {
+        return 307 /ai-tutor/qa;
+    }
+
     # API 代理到后端
     location /api/ {
         proxy_pass http://127.0.0.1:8001;
