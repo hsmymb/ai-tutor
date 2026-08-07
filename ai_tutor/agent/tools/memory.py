@@ -8,7 +8,7 @@ from typing import Callable
 from langchain_core.tools import tool
 from langgraph.prebuilt import ToolRuntime
 
-from ...persistence.repositories import SQLiteStore, user_hash
+from ...persistence.repositories import TutorRepository, user_hash
 from ..nodes.memory import memory_score
 
 
@@ -39,7 +39,7 @@ def _parse_time(value: str) -> datetime:
 
 
 def build_memory_recall_tool(
-    store: SQLiteStore,
+    store: TutorRepository,
     *,
     user_id_hash: str,
     thread_id_hash: str,
@@ -86,7 +86,7 @@ def build_memory_recall_tool(
 
 
 def build_runtime_memory_recall_tool(
-    store: SQLiteStore,
+    store: TutorRepository,
     *,
     decay_rate: float = 0.05,
     now: Callable[[], datetime] | None = None,

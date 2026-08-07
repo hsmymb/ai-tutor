@@ -6,9 +6,9 @@ from pathlib import Path
 
 
 def _make_store():
-    from ai_tutor.storage import SQLiteStore
+    from ai_tutor.persistence.repositories import TutorRepository
     tmp = tempfile.mkdtemp()
-    store = SQLiteStore(Path(tmp) / "test.db")
+    store = TutorRepository(Path(tmp) / "test.db")
     store.initialize()
     return store
 
@@ -38,7 +38,7 @@ class UserStatsTests(unittest.TestCase):
         q4 = _log(store, "user1", "Q4", "A4", "根轨迹")
         store.record_feedback(q4, useful=True)
 
-        from ai_tutor.storage import user_hash
+        from ai_tutor.persistence.repositories import user_hash
         stats = store.user_stats(user_hash("user1"))
         self.assertEqual(stats["total_questions"], 4)
         self.assertEqual(stats["useful_feedback"], 1)

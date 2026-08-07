@@ -9,7 +9,7 @@ from .chunking import chunk_text
 from .embeddings import EmbeddingClient
 from .extractors import extract_sections
 from .models import TextChunk
-from ..persistence.repositories import SQLiteStore
+from ..persistence.repositories import TutorRepository
 
 logger = logging.getLogger("ai_tutor.ingestion")
 
@@ -18,7 +18,7 @@ _EMBEDDING_WORKERS = int(os.getenv("INGESTION_EMBEDDING_WORKERS", "4"))
 
 def ingest_material(
     *,
-    store: SQLiteStore,
+    store: TutorRepository,
     embedding_client: EmbeddingClient,
     path: Path,
     name: str | None = None,

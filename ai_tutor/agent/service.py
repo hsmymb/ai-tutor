@@ -8,7 +8,7 @@ from typing import Any
 
 from ..config import Settings
 from ..observability import TelemetryRecorder
-from ..persistence.repositories import SQLiteStore, user_hash
+from ..persistence.repositories import TutorRepository, user_hash
 from .nodes.finalization import fallback_answer
 from .result import AnswerResult
 from .state import RuntimeContext, initial_state
@@ -17,7 +17,7 @@ from .state import RuntimeContext, initial_state
 @dataclass
 class AgentApplication:
     graph: Any
-    store: SQLiteStore
+    store: TutorRepository
     telemetry: TelemetryRecorder
     settings: Settings
 

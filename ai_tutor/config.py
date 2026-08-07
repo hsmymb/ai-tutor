@@ -16,6 +16,7 @@ class Settings:
     wechat_answer_max_chars: int = 580
     admin_username: str = "admin"
     admin_password_hash: str = ""
+    admin_frontend_url: str = "/ai-tutor/qa"
     jwt_secret: str = "change-me-jwt-secret"
     cors_origins: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173"
     miniprogram_appid: str = ""
@@ -46,6 +47,7 @@ class Settings:
             wechat_answer_max_chars=int(os.getenv("WECHAT_ANSWER_MAX_CHARS", "580")),
             admin_username=os.getenv("ADMIN_USERNAME", "admin"),
             admin_password_hash=os.getenv("ADMIN_PASSWORD_HASH", ""),
+            admin_frontend_url=os.getenv("ADMIN_FRONTEND_URL", "/ai-tutor/qa"),
             jwt_secret=os.getenv("JWT_SECRET", "change-me-jwt-secret"),
             cors_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5173"),
             miniprogram_appid=os.getenv("MINIPROGRAM_APPID", ""),

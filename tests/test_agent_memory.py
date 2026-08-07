@@ -9,11 +9,11 @@ from pathlib import Path
 
 class AgentMemoryTests(unittest.TestCase):
     def make_store(self):
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        store = SQLiteStore(Path(temp_dir.name) / "memory.db")
+        store = TutorRepository(Path(temp_dir.name) / "memory.db")
         self.addCleanup(store.close)
         store.initialize()
         return store

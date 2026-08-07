@@ -7,11 +7,11 @@ from pathlib import Path
 
 class AgentPersistenceTests(unittest.TestCase):
     def make_store(self):
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
-        store = SQLiteStore(Path(self.temp_dir.name) / "agent.db")
+        store = TutorRepository(Path(self.temp_dir.name) / "agent.db")
         self.addCleanup(store.close)
         return store
 

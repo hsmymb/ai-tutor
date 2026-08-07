@@ -35,10 +35,10 @@ class RagTests(unittest.TestCase):
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         tmp = tempfile.mkdtemp()
-        store = SQLiteStore(Path(tmp) / "rag.db")
+        store = TutorRepository(Path(tmp) / "rag.db")
         try:
             store.initialize()
             embedding = HashingEmbeddingClient(dimensions=64)
@@ -74,10 +74,10 @@ class RagTests(unittest.TestCase):
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         tmp = tempfile.mkdtemp()
-        store = SQLiteStore(Path(tmp) / "rag.db")
+        store = TutorRepository(Path(tmp) / "rag.db")
         try:
             store.initialize()
             embedding = HashingEmbeddingClient(dimensions=64)
@@ -139,10 +139,10 @@ class WeChatTests(unittest.TestCase):
 
 class AnalyticsTests(unittest.TestCase):
     def test_analytics_are_overall_not_personal_profiles(self):
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         tmp = tempfile.mkdtemp()
-        store = SQLiteStore(Path(tmp) / "analytics.db")
+        store = TutorRepository(Path(tmp) / "analytics.db")
         try:
             store.initialize()
             q1 = store.log_question(

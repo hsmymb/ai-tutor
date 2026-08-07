@@ -8,7 +8,7 @@ from .retrieval.embeddings import EmbeddingClient
 from .llm import LLMClient
 from .models import AnswerResult
 from .retrieval.models import RetrievedChunk
-from .storage import SQLiteStore
+from .persistence.repositories import TutorRepository
 
 logger = logging.getLogger("ai_tutor.rag")
 
@@ -17,7 +17,7 @@ class RagService:
     def __init__(
         self,
         *,
-        store: SQLiteStore,
+        store: TutorRepository,
         embedding_client: EmbeddingClient,
         llm_client: LLMClient,
         retrieval_limit: int = 5,

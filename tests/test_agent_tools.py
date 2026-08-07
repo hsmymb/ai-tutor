@@ -8,13 +8,13 @@ from pathlib import Path
 
 class RetrievalToolTests(unittest.TestCase):
     def make_service(self):
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.retrieval.service import RetrievalService
 
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
-        store = SQLiteStore(Path(temp_dir.name) / "retrieval.db")
+        store = TutorRepository(Path(temp_dir.name) / "retrieval.db")
         self.addCleanup(store.close)
         store.initialize()
         embedding = HashingEmbeddingClient(dimensions=64)

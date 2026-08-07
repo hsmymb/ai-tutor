@@ -13,7 +13,7 @@ def _make_client():
     from ai_tutor.config import Settings
     from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
     from ai_tutor.llm import EchoLLMClient
-    from ai_tutor.storage import SQLiteStore
+    from ai_tutor.persistence.repositories import TutorRepository
 
     tmp = tempfile.mkdtemp()
     db_path = Path(tmp) / "test.db"
@@ -30,7 +30,7 @@ def _make_client():
         miniprogram_appid="",
         miniprogram_secret="",
     )
-    store = SQLiteStore(db_path)
+    store = TutorRepository(db_path)
     store.initialize()
     embedding = HashingEmbeddingClient(dimensions=64)
     llm = EchoLLMClient()
@@ -70,7 +70,7 @@ class AppInitializationTests(unittest.TestCase):
         from ai_tutor.config import Settings
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         with tempfile.TemporaryDirectory() as tmp:
             database_path = Path(tmp) / "nested" / "test.db"
@@ -81,7 +81,7 @@ class AppInitializationTests(unittest.TestCase):
 
             create_app(
                 settings=settings,
-                store=SQLiteStore(database_path),
+                store=TutorRepository(database_path),
                 embedding_client=HashingEmbeddingClient(dimensions=64),
                 llm_client=EchoLLMClient(),
             )
@@ -273,10 +273,10 @@ class EmptyQuestionTests(unittest.TestCase):
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         tmp = tempfile.mkdtemp()
-        store = SQLiteStore(Path(tmp) / "empty.db")
+        store = TutorRepository(Path(tmp) / "empty.db")
         try:
             store.initialize()
             service = RagService(
@@ -297,10 +297,10 @@ class EmptyQuestionTests(unittest.TestCase):
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
-        from ai_tutor.storage import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
 
         tmp = tempfile.mkdtemp()
-        store = SQLiteStore(Path(tmp) / "ws.db")
+        store = TutorRepository(Path(tmp) / "ws.db")
         try:
             store.initialize()
             service = RagService(

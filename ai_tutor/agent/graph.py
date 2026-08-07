@@ -9,7 +9,7 @@ from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
 
 from ..integrations.llm import ModelGateway
-from ..persistence.repositories import SQLiteStore, user_hash
+from ..persistence.repositories import TutorRepository, user_hash
 from ..retrieval.embeddings import EmbeddingClient
 from .nodes.finalization import fallback_answer, finalize_answer
 from .nodes.memory import apply_memory_policy
@@ -62,7 +62,7 @@ def build_agent_graph(
     *,
     model_gateway: ModelGateway,
     tools: list[Any],
-    store: SQLiteStore,
+    store: TutorRepository,
     embedding_client: EmbeddingClient,
     checkpointer: Any = None,
     max_tool_steps: int = 6,

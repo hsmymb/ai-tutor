@@ -48,12 +48,12 @@ class AgentGraphTests(unittest.IsolatedAsyncioTestCase):
         from ai_tutor.config import Settings
         from ai_tutor.observability import TelemetryRecorder
         from ai_tutor.persistence.checkpoints import CheckpointManager
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
 
         self.temp_dir = tempfile.TemporaryDirectory()
         root = Path(self.temp_dir.name)
-        self.store = SQLiteStore(root / "business.db")
+        self.store = TutorRepository(root / "business.db")
         self.store.initialize()
         self.embedding = HashingEmbeddingClient(dimensions=64)
         material_id = self.store.add_material("课件", "lecture.pptx", "pptx")

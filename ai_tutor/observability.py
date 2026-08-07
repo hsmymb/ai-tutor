@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from .persistence.repositories import SQLiteStore, user_hash
+from .persistence.repositories import TutorRepository, user_hash
 
 
 _SECRET_PATTERNS = (
@@ -27,7 +27,7 @@ def sanitized_summary(value: Any, *, max_chars: int = 500) -> str:
 
 
 class TelemetryRecorder:
-    def __init__(self, store: SQLiteStore):
+    def __init__(self, store: TutorRepository):
         self.store = store
 
     def start_run(

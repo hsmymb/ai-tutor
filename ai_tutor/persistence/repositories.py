@@ -23,7 +23,7 @@ def user_hash(user_id: str) -> str:
     return hashlib.sha256((user_id or "anonymous").encode("utf-8")).hexdigest()
 
 
-class SQLiteStore:
+class TutorRepository:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self._local = threading.local()

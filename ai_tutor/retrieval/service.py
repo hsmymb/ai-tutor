@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..persistence.repositories import SQLiteStore
+from ..persistence.repositories import TutorRepository
 from .embeddings import EmbeddingClient
 from .ingestion import ingest_material
 
@@ -12,7 +12,7 @@ class RetrievalService:
     def __init__(
         self,
         *,
-        store: SQLiteStore,
+        store: TutorRepository,
         embedding_client: EmbeddingClient,
         confidence_threshold: float = 0.18,
         topic_boost: float = 0.08,

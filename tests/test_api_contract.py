@@ -38,13 +38,13 @@ class AskApiContractTests(unittest.TestCase):
     def setUp(self):
         from ai_tutor.app import create_access_token, create_app
         from ai_tutor.config import Settings
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
 
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         root = Path(self.temp_dir.name)
-        self.store = SQLiteStore(root / "api.db")
+        self.store = TutorRepository(root / "api.db")
         self.addCleanup(self.store.close)
         self.store.initialize()
         self.settings = Settings(
@@ -104,6 +104,12 @@ class AskApiContractTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.agent.calls[0]["thread_id"])
+
+    def test_admin_redirects_to_vue_dashboard_without_basic_auth(self):
+        response = self.client.get("/admin", follow_redirects=False)
+        self.assertIn(response.status_code, {302, 307})
+        self.assertEqual(response.headers["location"], "/ai-tutor/qa")
+        self.assertNotIn("www-authenticate", response.headers)
 
 
 if __name__ == "__main__":

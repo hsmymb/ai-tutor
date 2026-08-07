@@ -54,12 +54,12 @@ class WeChatAgentTests(unittest.TestCase):
     def _build(self, agent):
         from ai_tutor.app import create_app
         from ai_tutor.config import Settings
-        from ai_tutor.persistence.repositories import SQLiteStore
+        from ai_tutor.persistence.repositories import TutorRepository
         from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
 
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
-        store = SQLiteStore(root / "wechat.db")
+        store = TutorRepository(root / "wechat.db")
         store.initialize()
         settings = Settings(
             database_path=root / "wechat.db",
