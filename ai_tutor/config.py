@@ -24,7 +24,6 @@ class Settings:
     max_upload_size: int = 52428800  # 50MB
     confidence_threshold: float = 0.18
     topic_boost: float = 0.08
-    thread_pool_workers: int = 4
     rate_limit_max_requests: int = 20
     rate_limit_window_seconds: int = 60
     checkpoint_path: Path = Path("data/langgraph_checkpoints.db")
@@ -55,7 +54,6 @@ class Settings:
             max_upload_size=int(os.getenv("MAX_UPLOAD_SIZE", "52428800")),
             confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.18")),
             topic_boost=float(os.getenv("TOPIC_BOOST", "0.08")),
-            thread_pool_workers=int(os.getenv("THREAD_POOL_WORKERS", "4")),
             rate_limit_max_requests=int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "20")),
             rate_limit_window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")),
             checkpoint_path=Path(os.getenv("LANGGRAPH_CHECKPOINT_DB", "data/langgraph_checkpoints.db")),

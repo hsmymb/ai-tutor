@@ -1,120 +1,97 @@
-# AI智控 — 《自动控制原理》AI 答疑助手
+# AI智控 — LangGraph 自动控制原理教学 Agent
 
-基于 RAG（检索增强生成）的教学辅助系统，将课程资料接入微信公众号和小程序，实现智能答疑、教师审核、学情分析。
+面向《自动控制原理》课程的多渠道教学助手。后端以 LangGraph 编排受控 ReAct 流程，统一服务 FastAPI、微信公众号和 UniApp 微信小程序；教师可通过 Vue 管理后台维护课程资料、复核答案并查看聚合学情。
 
-## 功能特性
+## 核心能力
 
-- **微信公众号集成** — 消息回调自动回答，支持安全模式加解密
-- **微信小程序** — UniApp + Vue3 聊天界面，JWT 认证，历史记录与反馈
-- **RAG 智能答疑** — 检索课程资料后生成带引用的精准回答，低置信度标记供教师复核
-- **教师审核工作流** — 低置信问题一键补充答案，自动入库供后续引用
-- **多格式资料入库** — PDF / PPTX 自动解析、分块、向量化
-- **Vue3 管理后台** — 仪表盘统计、趋势图表、话题分布、学生预警、CSV 导出
-- **结构化日志** — JSON 格式请求日志，便于线上排查
-- **本地演示模式** — 无 API Key 时自动使用 echo 模型，方便流程演示
+- LangGraph 有界推理：课程相关性路由、最多 6 次工具调用、答案核验、一次修复及故障回退。
+- 课程资料检索：PDF/PPTX 提取、分块、本地 SQLite 向量检索和来源引用。
+- 控制理论计算：白名单 SymPy 工具支持传递函数、极点零点、稳态误差、Routh 表和基础方程。
+- 三级记忆：最近 8 轮消息、滚动摘要、带重要度和时间衰减的实体记忆。
+- 渠道一致性：API、公众号同步窗口与“继续”取回、小程序稳定 thread ID。
+- 可观测与隐私：节点级运行轨迹、失败类型和耗时；OpenID、线程标识和密钥不以原文写入统计轨迹。
+- 离线演示：未配置 DeepSeek/DashScope Key 时自动使用确定性模型和本地哈希向量。
 
-## 项目结构
+## 目录结构
 
-```
-教学助手/
-├── ai_tutor/                  # Python 后端 (FastAPI)
-│   ├── app.py                 # 应用工厂、路由、lifespan
-│   ├── rag.py                 # RAG 核心服务
-│   ├── storage.py             # SQLite 持久化与向量检索
-│   ├── embeddings.py          # DashScope / 本地哈希 embedding
-│   ├── llm.py                 # DeepSeek / echo LLM 客户端
-│   ├── chunking.py            # 文本切块与 8 大知识点分类
-│   ├── extractors.py          # PDF / PPTX 文本提取
-│   ├── ingestion.py           # 资料入库流水线
-│   ├── wechat.py              # 微信签名、XML、消息加解密
-│   ├── wx_miniprogram.py      # 小程序 code2session + token 缓存
-│   ├── logging_config.py      # 结构化日志配置
-│   ├── config.py              # 环境变量配置
-│   └── models.py              # 数据模型
-├── frontend/                  # Vue3 + Element Plus 管理后台
-│   └── src/
-│       ├── api/ai-tutor/      # 类型安全的 API 客户端
-│       ├── views/ai-tutor/    # 问答、资料、分析、预警 4 个页面
-│       └── types/api/         # TypeScript 类型定义
-├── miniprogram/               # 微信小程序 (UniApp + Vue3)
-│   └── pages/                 # 聊天、历史、我的 3 个 Tab
-├── tests/                     # 56 个测试（API + storage + crypto + core + LaTeX）
-├── docs/                      # pgvector 迁移方案等文档
-├── .env.example               # 环境变量模板
-└── requirements.txt           # Python 依赖
+```text
+ai_tutor/
+├── agent/                 # StateGraph、节点、状态、服务和工具
+├── api/                   # 认证、中间件、限流和拆分后的路由
+├── integrations/          # DeepSeek、微信公众号、小程序适配
+├── persistence/           # 业务仓储、统计仓储、迁移和 checkpointer
+├── retrieval/             # 抽取、切块、embedding、检索与入库
+├── app.py                 # FastAPI 依赖装配与生命周期
+└── observability.py       # 脱敏 Agent telemetry
+frontend/                  # Vue 3 管理后台
+miniprogram/               # UniApp 微信小程序
+tests/                     # 单元、图路径、API、渠道、隐私测试
 ```
 
 ## 快速启动
 
-### 后端
+推荐使用已有 Conda 环境：
 
-```bash
-python -m venv .venv
-source .venv/Scripts/activate   # Windows: .venv\Scripts\Activate.ps1
+```powershell
+conda activate ass
 pip install -r requirements.txt
-cp .env.example .env             # 编辑 .env 填入 API Key
-python -m ai_tutor               # 启动在 http://localhost:8001
+Copy-Item .env.example .env
+python -m ai_tutor
 ```
 
-### 前端
+无 Conda 环境时可使用 `.venv`。服务默认监听 `http://127.0.0.1:8001`：
 
-```bash
-cd frontend
-pnpm install
-pnpm dev                         # 启动在 http://localhost:5173
+- 健康检查：`/health`、`/health/ready`
+- OpenAPI：`/docs`
+- 管理入口：`/admin`，跳转至 Vue 的 `/ai-tutor/qa`
+- 学生问答：`POST /api/v1/ask`
+- 微信回调：`/wechat/callback`
+
+管理后台：
+
+```powershell
+Set-Location frontend
+npm install
+npm run dev
 ```
 
-启动后访问：
+微信小程序生产构建：
 
-- 管理后台：http://localhost:5173/ai-tutor/qa
-- 旧版管理页：http://localhost:8001/admin（Basic Auth）
-- 健康检查：http://localhost:8001/health
-- API 文档：http://localhost:8001/docs
-
-## 环境变量
-
-参考 `.env.example`，主要配置项：
-
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
-| `DEEPSEEK_API_KEY` | DeepSeek API Key（空则用 echo 模式） | 空 |
-| `DEEPSEEK_MODEL` | DeepSeek 模型名 | `deepseek-chat` |
-| `DASHSCOPE_API_KEY` | 阿里云百炼 API Key（空则用本地哈希） | 空 |
-| `WECHAT_TOKEN` | 公众号后台 Token | `change-me` |
-| `JWT_SECRET` | API 认证密钥（生产环境必须修改） | `change-me-jwt-secret` |
-| `ADMIN_USERNAME` | 管理员用户名 | `admin` |
-| `ADMIN_PASSWORD_HASH` | 管理员密码 bcrypt 哈希（生产环境必须配置） | 空 |
-| `MINIPROGRAM_APPID` | 微信小程序 AppID | 空 |
-| `MINIPROGRAM_SECRET` | 微信小程序 Secret | 空 |
-| `LOG_FORMAT` | 日志格式 `json` 或 `text` | `json` |
-| `ENV` | 运行环境 `development` 或 `production` | `development` |
-| `MAX_UPLOAD_SIZE` | 上传文件大小限制（字节） | `52428800` (50MB) |
-| `CONFIDENCE_THRESHOLD` | 检索置信度阈值 | `0.18` |
-| `TOPIC_BOOST` | 话题匹配加分 | `0.08` |
-| `THREAD_POOL_WORKERS` | 线程池大小 | `4` |
-| `RATE_LIMIT_MAX_REQUESTS` | 限流窗口内最大请求数 | `20` |
-| `RATE_LIMIT_WINDOW_SECONDS` | 限流窗口大小（秒） | `60` |
-| `INGESTION_EMBEDDING_WORKERS` | 导入时嵌入计算并发数 | `4` |
-
-## 测试
-
-```bash
-python -m unittest discover -s tests -v
+```powershell
+Set-Location miniprogram
+npm install
+npm run build:mp-weixin
 ```
 
-56 个测试覆盖：FastAPI 端点集成（TestClient）、storage CRUD、WeChatCrypto 加解密、RAG 检索生成、LaTeX 公式转换、学情统计。
+## 配置
 
-## 架构
+完整模板见 `.env.example`。关键变量：
 
-- **后端**：FastAPI + SQLite + numpy 余弦相似度检索
-- **前端**：Vue 3.5 + Element Plus + ECharts 6 + TailwindCSS 4 + Vite 7
-- **小程序**：UniApp + Vue 3，3 个 Tab 页（聊天/历史/我的）
-- **认证**：JWT Bearer（API v1）+ HTTP Basic Auth（旧版 admin）
-- **向量搜索**：全表扫描 + numpy 余弦相似度（规划迁移至 pgvector）
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DEEPSEEK_API_KEY` | 空 | 空值启用确定性本地模型 |
+| `DASHSCOPE_API_KEY` | 空 | 空值启用本地哈希 embedding |
+| `LANGGRAPH_CHECKPOINT_DB` | `data/langgraph_checkpoints.db` | 会话检查点数据库 |
+| `AGENT_MAX_TOOL_STEPS` | `6` | 单次图运行的工具预算 |
+| `AGENT_MAX_REPAIRS` | `1` | 核验失败后的最大修复次数 |
+| `AGENT_RECENT_TURNS` | `8` | 保留的最近对话轮数 |
+| `AGENT_GRAPH_TIMEOUT_SECONDS` | `45.0` | 整体图超时 |
+| `ADMIN_FRONTEND_URL` | `/ai-tutor/qa` | `/admin` 跳转目标 |
+| `WECHAT_SYNC_TIMEOUT_SECONDS` | `4.2` | 公众号同步回答窗口 |
+| `JWT_SECRET` | 开发默认值 | 生产环境必须替换 |
 
-## 后续规划
+## 验证
 
-- [ ] PostgreSQL + pgvector 迁移（方案见 `docs/pgvector-migration-plan.md`）
-- [ ] 题库、作业解析与章节学习路径
-- [ ] 微信消息安全模式对接
-- [ ] 小程序 AppID 配置后联调
+```powershell
+conda run -n ass python -m unittest discover -s tests -v
+Set-Location frontend; npm run build
+Set-Location ..\miniprogram; npm run build:mp-weixin
+```
+
+详细运行、数据保留和回滚说明见 [LangGraph 运维手册](docs/langgraph-operations.md)。
+
+## 当前边界
+
+- 向量检索仍使用 SQLite 全表扫描和余弦相似度；迁移建议见 `docs/pgvector-migration-plan.md`。
+- 仅支持可复制文本的 PDF 和 `.pptx`；扫描 PDF 需先 OCR，旧 `.ppt` 需先转换。
+- 未通过独立评测集验证前，不宣称固定召回率、幻觉率或 Token 降幅。

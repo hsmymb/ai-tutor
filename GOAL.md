@@ -8,75 +8,83 @@
 
 ### M0 — 基线与安全清理
 
-- [ ] 固化现有 API、微信和小程序响应契约
-- [ ] 记录后端测试与前端构建基线
-- [ ] 将 LangGraph、SQLite checkpointer、SymPy、python-dotenv 等加入正式依赖
-- [ ] 清理 `__pycache__`、`.pytest_cache`、旧 Playwright 产物及确认无引用的旧模型残留
-- [ ] 保留工作区已有功能改动，不覆盖未提交文件
+- [x] 固化现有 API、微信和小程序响应契约
+- [x] 记录后端测试与前端构建基线
+- [x] 将 LangGraph、SQLite checkpointer、SymPy、python-dotenv 等加入正式依赖
+- [x] 清理 `__pycache__`、`.pytest_cache`、旧 Playwright 产物及确认无引用的旧模型残留
+- [x] 保留工作区已有功能改动，不覆盖未提交文件
 - 验收：旧测试全部通过，前端生产构建通过，服务健康检查正常
+- 证据：提交 `e7a150e`；2026-08-07 最终后端 97 项测试、Vue 与小程序生产构建均通过。
 
 ### M1 — Agent 基础
 
-- [ ] 建立 `AgentState`、`RuntimeContext` 和统一 `AgentApplication`
-- [ ] 建立自定义 `StateGraph` 骨架与条件边
-- [ ] 接入独立 SQLite checkpointer
-- [ ] 增加 `agent_runs`、`agent_steps`、会话摘要和实体记忆迁移
-- [ ] 建立脱敏 Telemetry
+- [x] 建立 `AgentState`、`RuntimeContext` 和统一 `AgentApplication`
+- [x] 建立自定义 `StateGraph` 骨架与条件边
+- [x] 接入独立 SQLite checkpointer
+- [x] 增加 `agent_runs`、`agent_steps`、会话摘要和实体记忆迁移
+- [x] 建立脱敏 Telemetry
 - 验收：最小图可执行、保存、恢复，并能在无外部 API Key 时运行
+- 证据：提交 `81520f5`、`4cb79c8`、`e7263a7`；`test_agent_graph` 与 `test_agent_persistence` 通过。
 
 ### M2 — 工具层
 
-- [ ] 实现 `course_retrieval` 工具并适配当前 SQLite 检索
-- [ ] 实现白名单 SymPy `control_math` 工具
-- [ ] 覆盖传递函数、极点/零点、稳态误差、Routh 表和基础方程
-- [ ] 实现 `memory_recall` 工具
+- [x] 实现 `course_retrieval` 工具并适配当前 SQLite 检索
+- [x] 实现白名单 SymPy `control_math` 工具
+- [x] 覆盖传递函数、极点/零点、稳态误差、Routh 表和基础方程
+- [x] 实现 `memory_recall` 工具
 - 验收：工具单元测试、数学黄金用例和错误输入测试全部通过
+- 证据：提交 `6d09438`、`e4a5b6f`、`76b99b4`；`test_agent_tools`、`test_control_math` 全部通过。
 
 ### M3 — 主执行图
 
-- [ ] 实现课程相关性和题型路由
-- [ ] 实现 ReAct 工具循环及最大 6 步预算
-- [ ] 实现草稿生成、引用/公式核验和一次修复
-- [ ] 实现模型、检索、工具、超时和预算耗尽回退
-- [ ] 无课程资料回答标记为通用知识、低置信且无伪造引用
+- [x] 实现课程相关性和题型路由
+- [x] 实现 ReAct 工具循环及最大 6 步预算
+- [x] 实现草稿生成、引用/公式核验和一次修复
+- [x] 实现模型、检索、工具、超时和预算耗尽回退
+- [x] 无课程资料回答标记为通用知识、低置信且无伪造引用
 - 验收：所有主要图路径和故障注入测试通过
+- 证据：提交 `b592550`、`6c095cc`、`e7263a7`；六类图路径、预算耗尽和二次核验失败测试通过。
 
 ### M4 — 三级记忆
 
-- [ ] 保留最近 8 轮消息
-- [ ] 超过阈值时生成会话摘要
-- [ ] 提取并合并系统、参数、公式、知识点和学习偏好实体
-- [ ] 按语义相关度、重要度和时间衰减召回实体
-- [ ] 确保原始 OpenID 不进入记忆和轨迹
+- [x] 保留最近 8 轮消息
+- [x] 超过阈值时生成会话摘要
+- [x] 提取并合并系统、参数、公式、知识点和学习偏好实体
+- [x] 按语义相关度、重要度和时间衰减召回实体
+- [x] 确保原始 OpenID 不进入记忆和轨迹
 - 验收：多轮追问、摘要压缩、实体纠正、衰减和隐私测试通过
+- 证据：`test_agent_memory` 四项策略测试及 `test_privacy_audit` 业务库/checkpoint 二进制扫描通过。
 
 ### M5 — 渠道切换
 
-- [ ] `/api/v1/ask` 切换至 `AgentApplication`
-- [ ] 微信公众号接入 graph，保持约 4.2 秒同步窗口和“继续”机制
-- [ ] 小程序保持 JWT、历史、反馈、统计和建议行为
-- [ ] 教师补充答案进入新 RetrievalService
-- [ ] 保持现有 JSON/XML 兼容
+- [x] `/api/v1/ask` 切换至 `AgentApplication`
+- [x] 微信公众号接入 graph，保持约 4.2 秒同步窗口和“继续”机制
+- [x] 小程序保持 JWT、历史、反馈、统计和建议行为
+- [x] 教师补充答案进入新 RetrievalService
+- [x] 保持现有 JSON/XML 兼容
 - 验收：API、微信公众号、小程序和管理后台契约测试通过
+- 证据：提交 `de5cde6`、`92b4b20`；API 契约、公众号超时/恢复/加密回调测试及小程序构建通过。
 
 ### M6 — 旧核心退出与项目清理
 
-- [ ] 切换全部 Python 和 TypeScript 引用
-- [ ] 删除已被替代的旧 RAG、LLM、embedding、storage 和 models 顶层模块
-- [ ] 删除 `.codex_deps` 特殊依赖目录及启动绕行逻辑
-- [ ] 清理未使用的前端模板文档、mock、演示组件和图片
-- [ ] Vue 后台验证后删除旧 Jinja 管理页，保留 `/admin` 跳转
-- [ ] 删除清理完成后不再需要的 `frontend/scripts/clean-dev.ts`
+- [x] 切换全部 Python 和 TypeScript 引用
+- [x] 删除已被替代的旧 RAG、LLM、embedding、storage 和 models 顶层模块
+- [x] 删除 `.codex_deps` 特殊依赖目录及启动绕行逻辑
+- [x] 清理未使用的前端模板文档、mock、演示组件和图片
+- [x] Vue 后台验证后删除旧 Jinja 管理页，保留 `/admin` 跳转
+- [x] 删除清理完成后不再需要的 `frontend/scripts/clean-dev.ts`
 - 验收：全仓引用扫描无失效路径，后端测试和前端构建通过
+- 证据：提交 `4bb5b8b`、`2247585`；清理证据见 `docs/cleanup/frontend-unused-files.md`，删除后逐组构建通过。
 
 ### M7 — 发布验证
 
-- [ ] 运行后端全量测试和无 Key 本地模式测试
-- [ ] 检查 `/health`、`/health/ready`、`/admin`、`/api/v1/ask`、资料上传和微信回调
-- [ ] 完成前端类型检查与生产构建
-- [ ] 审计日志、导出和 Agent 轨迹中的 OpenID 与密钥泄漏
-- [ ] 更新 README、部署说明和回滚步骤
+- [x] 运行后端全量测试和无 Key 本地模式测试
+- [x] 检查 `/health`、`/health/ready`、`/admin`、`/api/v1/ask`、资料上传和微信回调
+- [x] 完成前端类型检查与生产构建
+- [x] 审计日志、导出和 Agent 轨迹中的 OpenID 与密钥泄漏
+- [x] 更新 README、部署说明和回滚步骤
 - 验收：全部检查有命令输出或测试报告作为完成证据
+- 证据：2026-08-07 `unittest discover` 为 97/97；Vue 和 UniApp 构建退出码 0；真实无 Key Uvicorn 冒烟得到 health/ready 200、admin 307、ask/upload/history/微信签名回调 200。
 
 ### v1.0 工作规则
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import tempfile
 import time
 import unittest
@@ -126,6 +127,51 @@ class WeChatAgentTests(unittest.TestCase):
                 self.assertNotIn("simulated model failure", continued.text)
         finally:
             temporary.cleanup()
+
+    def test_encrypted_callback_decrypts_request_and_encrypts_reply(self):
+        from ai_tutor.app import create_app
+        from ai_tutor.config import Settings
+        from ai_tutor.integrations.wechat import WeChatCrypto
+        from ai_tutor.persistence.repositories import TutorRepository
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            encoded_key = base64.b64encode(b"0123456789abcdef0123456789abcdef").decode("utf-8")[:43]
+            settings = Settings(
+                database_path=root / "secure-wechat.db",
+                upload_dir=root / "uploads",
+                wechat_token="secure-token",
+                wechat_encoding_aes_key=encoded_key,
+                wechat_appid="wx-secure-test",
+                jwt_secret="secure-secret",
+                admin_password_hash="$2b$12$nYfdUIl9tdWy0OB23.Kv8.14269jUCmgHM3QsLAkjzQfyfWLrbk8q",
+            )
+            repository = TutorRepository(settings.database_path)
+            repository.initialize()
+            app = create_app(
+                settings=settings,
+                store=repository,
+                embedding_client=HashingEmbeddingClient(dimensions=64),
+                agent_application=DelayedAgentApplication(),
+            )
+            crypto = WeChatCrypto("secure-token", encoded_key, "wx-secure-test")
+            encrypted_request = crypto.encrypt(
+                _text_message(content="帮助", msg_id="secure-1"),
+                "1710000000",
+                "secure-nonce",
+            )
+
+            with TestClient(app) as client:
+                response = client.post(
+                    "/wechat/callback?timestamp=1710000000&nonce=secure-nonce",
+                    content=encrypted_request,
+                    headers={"content-type": "application/xml"},
+                )
+
+            self.assertEqual(response.status_code, 200)
+            decrypted_reply = crypto.decrypt(response.text, "1710000000", "secure-nonce")
+            self.assertIn("AI智控", decrypted_reply)
 
 
 if __name__ == "__main__":

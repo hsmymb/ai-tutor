@@ -2,7 +2,7 @@
 
 ## Overview
 
-This repository contains a lightweight FastAPI RAG MVP for an "AI智控" WeChat public-account teaching assistant for the course 《自动控制原理》. It ingests PDF/PPTX course materials, chunks and embeds them, answers student questions with source citations, and exposes an admin dashboard for material upload, internal Q&A, analytics, and teacher review.
+This repository contains a FastAPI and LangGraph teaching Agent for the "AI智控" WeChat public-account assistant for 《自动控制原理》. It ingests PDF/PPTX course materials, uses bounded ReAct retrieval/calculation/memory tools, verifies grounded answers, and exposes a Vue admin dashboard for material upload, internal Q&A, analytics, and teacher review.
 
 ## Run And Test
 
@@ -27,17 +27,14 @@ This repository contains a lightweight FastAPI RAG MVP for an "AI智控" WeChat 
 
 ## Architecture
 
-- `ai_tutor/app.py`: FastAPI application factory and route definitions.
-- `ai_tutor/rag.py`: Main answer flow: classify topic, embed query, retrieve chunks, generate answer, log question.
-- `ai_tutor/ingestion.py`: Material ingestion pipeline.
-- `ai_tutor/extractors.py`: PDF/PPTX text extraction.
-- `ai_tutor/chunking.py`: Text normalization, chunking, and course-topic classification.
-- `ai_tutor/embeddings.py`: DashScope embeddings plus deterministic local hashing fallback.
-- `ai_tutor/llm.py`: DeepSeek client plus deterministic local echo fallback.
-- `ai_tutor/storage.py`: SQLite persistence, vector search, analytics, pending answers, feedback.
-- `ai_tutor/wechat.py`: WeChat signature verification, message parsing, XML response rendering.
-- `ai_tutor/templates/admin.html` and `ai_tutor/static/admin.css`: Admin dashboard UI.
-- `tests/test_core.py`: Unit tests for chunking, RAG behavior, WeChat handling, and analytics privacy.
+- `ai_tutor/app.py`: FastAPI application assembly and lifecycle.
+- `ai_tutor/agent/`: LangGraph state, graph nodes, application service, retrieval/math/memory tools.
+- `ai_tutor/api/`: Authentication, middleware, rate limiting, and channel/business routers.
+- `ai_tutor/retrieval/`: PDF/PPTX extraction, chunking, embeddings, ingestion, and retrieval.
+- `ai_tutor/integrations/`: DeepSeek model gateway, Mini Program, and WeChat adapters.
+- `ai_tutor/persistence/`: Tutor/analytics repositories, migrations, and SQLite checkpointer lifecycle.
+- `frontend/`: Vue admin dashboard; `/admin` redirects to its `/ai-tutor/qa` route.
+- `tests/`: Unit, graph-path, API, WeChat, persistence, and privacy tests.
 
 ## Development Notes
 

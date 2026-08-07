@@ -81,8 +81,8 @@ CREATE TABLE wechat_seen (
 
 ### 阶段 1：抽象存储层（不改变运行时）
 
-1. 定义 `StoreBackend` Protocol，包含所有 `SQLiteStore` 的公开方法
-2. 让 `SQLiteStore` 实现该 Protocol
+1. 定义 `StoreBackend` Protocol，包含所有 `TutorRepository` 的公开方法
+2. 让 `TutorRepository` 实现该 Protocol
 3. 新增 `PostgresStore` 类（基于 psycopg2 或 asyncpg）
 4. `storage.py` 中根据配置选择后端
 
@@ -140,4 +140,4 @@ pgvector>=0.3          # pgvector Python 绑定
 - **生产环境使用 PostgreSQL**：通过 `DATABASE_URL` 环境变量切换
 - **向量维度固定**：DashScope text-embedding-v4 输出 1536 维，HashingEmbeddingClient 384 维 — 迁移前需统一
 - **HNSW vs IVFFlat**：HNSW 查询更快但构建更慢，适合读多写少场景（本项目符合）
-- **兼容性**：`PostgresStore` 和 `SQLiteStore` 共用同一 Protocol，上层代码无需修改
+- **兼容性**：`PostgresStore` 和 `TutorRepository` 共用同一 Protocol，上层代码无需修改
