@@ -10,6 +10,9 @@ dist/
 # Virtual environment
 .venv/
 
+# Isolated Git worktrees
+.worktrees/
+
 # Environment secrets
 .env
 
