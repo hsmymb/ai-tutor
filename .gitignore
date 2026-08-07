@@ -21,6 +21,7 @@ data/
 
 # Vendored dependencies
 .codex_deps/
+node_modules/
 
 # Claude Code
 .claude/

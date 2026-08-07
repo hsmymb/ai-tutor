@@ -146,6 +146,12 @@ const messages = ref([])
 const inputText = ref('')
 const loading = ref(false)
 const scrollTop = ref(0)
+const THREAD_STORAGE_KEY = 'ai_tutor_thread_id'
+const storedThreadId = uni.getStorageSync(THREAD_STORAGE_KEY)
+const threadId = ref(storedThreadId || `mini:${Date.now()}:${Math.random().toString(36).slice(2)}`)
+if (!storedThreadId) {
+  uni.setStorageSync(THREAD_STORAGE_KEY, threadId.value)
+}
 
 // 个性化推荐（默认值，加载后替换）
 const exampleQuestions = ref([
@@ -194,7 +200,11 @@ const onSend = async () => {
   scrollToBottom()
 
   try {
-    const data = await ask(text)
+    const data = await ask(text, undefined, threadId.value)
+    if (data.thread_id && data.thread_id !== threadId.value) {
+      threadId.value = data.thread_id
+      uni.setStorageSync(THREAD_STORAGE_KEY, threadId.value)
+    }
     const answer = data.answer || '抱歉，暂时无法回答这个问题。'
     const questionId = data.question_id
     const confidence = data.confidence || 'low'

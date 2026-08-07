@@ -33,10 +33,14 @@ const request = async (url, options = {}) => {
 }
 
 // 提问
-export const ask = (question, userId) =>
+export const ask = (question, userId, threadId) =>
   request('/api/v1/ask', {
     method: 'POST',
-    data: { question: question, user_id: userId || 'miniprogram-user' },
+    data: {
+      question: question,
+      user_id: userId || 'miniprogram-user',
+      ...(threadId ? { thread_id: threadId } : {}),
+    },
   })
 
 // 历史记录
