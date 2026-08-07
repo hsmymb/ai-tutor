@@ -26,6 +26,13 @@ class Settings:
     thread_pool_workers: int = 4
     rate_limit_max_requests: int = 20
     rate_limit_window_seconds: int = 60
+    checkpoint_path: Path = Path("data/langgraph_checkpoints.db")
+    max_tool_steps: int = 6
+    max_repairs: int = 1
+    recent_turns: int = 8
+    graph_timeout_seconds: float = 45.0
+    memory_decay_rate: float = 0.05
+    memory_retention_days: int = 180
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -49,4 +56,11 @@ class Settings:
             thread_pool_workers=int(os.getenv("THREAD_POOL_WORKERS", "4")),
             rate_limit_max_requests=int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "20")),
             rate_limit_window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60")),
+            checkpoint_path=Path(os.getenv("LANGGRAPH_CHECKPOINT_DB", "data/langgraph_checkpoints.db")),
+            max_tool_steps=int(os.getenv("AGENT_MAX_TOOL_STEPS", "6")),
+            max_repairs=int(os.getenv("AGENT_MAX_REPAIRS", "1")),
+            recent_turns=int(os.getenv("AGENT_RECENT_TURNS", "8")),
+            graph_timeout_seconds=float(os.getenv("AGENT_GRAPH_TIMEOUT_SECONDS", "45.0")),
+            memory_decay_rate=float(os.getenv("AGENT_MEMORY_DECAY_RATE", "0.05")),
+            memory_retention_days=int(os.getenv("AGENT_MEMORY_RETENTION_DAYS", "180")),
         )
