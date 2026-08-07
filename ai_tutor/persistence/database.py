@@ -61,7 +61,7 @@ CREATE INDEX IF NOT EXISTS idx_entities_user ON conversation_entities(user_id_ha
 def connect_sqlite(path: str | Path) -> sqlite3.Connection:
     database_path = Path(path)
     database_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(str(database_path))
+    connection = sqlite3.connect(str(database_path), check_same_thread=False)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA journal_mode=WAL")
     return connection

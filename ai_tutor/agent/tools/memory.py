@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from langchain_core.tools import tool
+from langgraph.prebuilt import ToolRuntime
 
-from ...persistence.repositories import SQLiteStore
+from ...persistence.repositories import SQLiteStore, user_hash
 from ..nodes.memory import memory_score
 
 
@@ -80,5 +81,31 @@ def build_memory_recall_tool(
             "items": scored[: max(1, min(int(limit), 5))],
         }
         return json.dumps(payload, ensure_ascii=False)
+
+    return memory_recall
+
+
+def build_runtime_memory_recall_tool(
+    store: SQLiteStore,
+    *,
+    decay_rate: float = 0.05,
+    now: Callable[[], datetime] | None = None,
+):
+    clock = now or (lambda: datetime.now(timezone.utc))
+
+    @tool("memory_recall")
+    def memory_recall(query: str, limit: int = 5, runtime: ToolRuntime = None) -> str:
+        """Recall the current thread summary and relevant long-term learning entities."""
+        if runtime is None or runtime.context is None:
+            return json.dumps({"kind": "memory", "summary": "", "items": []}, ensure_ascii=False)
+        context = runtime.context
+        bound_tool = build_memory_recall_tool(
+            store,
+            user_id_hash=context.user_id_hash,
+            thread_id_hash=user_hash(context.thread_id),
+            decay_rate=decay_rate,
+            now=clock,
+        )
+        return bound_tool.invoke({"query": query, "limit": limit})
 
     return memory_recall

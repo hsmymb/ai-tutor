@@ -15,9 +15,9 @@ _CALCULATION_RESULT = re.compile(r"计算结果[：:]\s*([^\n。]+)")
 
 def _result_atoms(value: Any) -> list[str]:
     if isinstance(value, dict):
-        return [str(item) for item in value.values()]
+        return [atom for item in value.values() for atom in _result_atoms(item)]
     if isinstance(value, list):
-        return [str(item) for item in value]
+        return [atom for item in value for atom in _result_atoms(item)]
     return [str(value)]
 
 

@@ -35,6 +35,9 @@ class AgentState(MessagesState, total=False):
     answered_from_materials: bool
     errors: list[dict[str, str]]
     fallback_reason: str
+    path: list[str]
+    question_id: int
+    similar_questions: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,8 @@ def initial_state(
         "answered_from_materials": False,
         "errors": [],
         "fallback_reason": "",
+        "path": [],
+        "similar_questions": [],
     }
 
 

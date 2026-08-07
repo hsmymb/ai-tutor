@@ -27,12 +27,16 @@ class SQLiteStore:
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self._local = threading.local()
+        self._connections: set[sqlite3.Connection] = set()
+        self._connections_lock = threading.Lock()
 
     def _get_conn(self) -> sqlite3.Connection:
         conn = getattr(self._local, "conn", None)
         if conn is None:
             conn = connect_sqlite(self.path)
             self._local.conn = conn
+            with self._connections_lock:
+                self._connections.add(conn)
         return conn
 
     @contextmanager
@@ -46,10 +50,12 @@ class SQLiteStore:
             raise
 
     def close(self) -> None:
-        conn = getattr(self._local, "conn", None)
-        if conn is not None:
+        with self._connections_lock:
+            connections = list(self._connections)
+            self._connections.clear()
+        for conn in connections:
             conn.close()
-            self._local.conn = None
+        self._local.conn = None
 
     def initialize(self) -> None:
         with self._connection() as conn:
@@ -427,6 +433,7 @@ class SQLiteStore:
         answered_from_materials: bool,
         sources: list[dict[str, Any]],
         embedding: list[float] | None = None,
+        user_id_hash_value: str | None = None,
     ) -> int:
         with self._connection() as conn:
             cursor = conn.execute(
@@ -438,7 +445,7 @@ class SQLiteStore:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    user_hash(user_id),
+                    user_id_hash_value or user_hash(user_id),
                     question,
                     answer,
                     topic,
