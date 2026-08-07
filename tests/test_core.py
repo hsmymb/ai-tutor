@@ -37,8 +37,9 @@ class RagTests(unittest.TestCase):
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore
 
-        with tempfile.TemporaryDirectory() as tmp:
-            store = SQLiteStore(Path(tmp) / "rag.db")
+        tmp = tempfile.mkdtemp()
+        store = SQLiteStore(Path(tmp) / "rag.db")
+        try:
             store.initialize()
             embedding = HashingEmbeddingClient(dimensions=64)
             llm = EchoLLMClient()
@@ -64,6 +65,10 @@ class RagTests(unittest.TestCase):
             self.assertIn("依据来源", result.answer)
             self.assertEqual(result.sources[0].source_file, "lecture1.pptx")
             self.assertEqual(result.topic, "根轨迹")
+        finally:
+            store.close()
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_refuses_when_materials_do_not_support_question(self):
         from ai_tutor.embeddings import HashingEmbeddingClient
@@ -71,8 +76,9 @@ class RagTests(unittest.TestCase):
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore
 
-        with tempfile.TemporaryDirectory() as tmp:
-            store = SQLiteStore(Path(tmp) / "rag.db")
+        tmp = tempfile.mkdtemp()
+        store = SQLiteStore(Path(tmp) / "rag.db")
+        try:
             store.initialize()
             embedding = HashingEmbeddingClient(dimensions=64)
             service = RagService(store=store, embedding_client=embedding, llm_client=EchoLLMClient())
@@ -92,8 +98,12 @@ class RagTests(unittest.TestCase):
 
             self.assertEqual(result.confidence, "low")
             self.assertFalse(result.answered_from_materials)
-            # 混合模式：即使无课程资料，LLM 仍会基于自身知识回答
-            self.assertIn("通用知识", result.answer)
+            # 混合模式：无课程资料匹配时，回答应明确说明资料未覆盖
+            self.assertIn("课程资料中暂未找到", result.answer)
+        finally:
+            store.close()
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class WeChatTests(unittest.TestCase):
@@ -131,8 +141,9 @@ class AnalyticsTests(unittest.TestCase):
     def test_analytics_are_overall_not_personal_profiles(self):
         from ai_tutor.storage import SQLiteStore
 
-        with tempfile.TemporaryDirectory() as tmp:
-            store = SQLiteStore(Path(tmp) / "analytics.db")
+        tmp = tempfile.mkdtemp()
+        store = SQLiteStore(Path(tmp) / "analytics.db")
+        try:
             store.initialize()
             q1 = store.log_question(
                 user_id="openid-a",
@@ -161,6 +172,10 @@ class AnalyticsTests(unittest.TestCase):
             self.assertEqual(summary["low_confidence_count"], 1)
             self.assertEqual(summary["feedback"]["useful"], 1)
             self.assertNotIn("openid-a", str(summary))
+        finally:
+            store.close()
+            import shutil
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

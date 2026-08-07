@@ -7,11 +7,11 @@
         drag
         :http-request="handleUpload"
         :show-file-list="false"
-        accept=".pdf,.doc,.docx,.txt,.md"
+        accept=".pdf,.pptx"
       >
         <ElButton type="primary">上传资料</ElButton>
         <template #tip>
-          <div class="el-upload__tip">支持 PDF、Word、TXT、Markdown 格式</div>
+          <div class="el-upload__tip">支持 PDF、PPTX 格式</div>
         </template>
       </ElUpload>
     </div>
@@ -61,7 +61,7 @@
 </template>
 
 <script setup lang="ts">
-  import { fetchMaterials, fetchMaterialChunks, deleteMaterial } from '@/api/ai-tutor'
+  import { fetchMaterials, fetchMaterialChunks, deleteMaterial, uploadMaterial } from '@/api/ai-tutor'
   import type { UploadRequestOptions } from 'element-plus'
 
   defineOptions({ name: 'AiTutorMaterials' })
@@ -129,20 +129,11 @@
   async function handleUpload(options: UploadRequestOptions) {
     const { file } = options
     try {
-      const resp = await fetch('/api/v1/materials', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-Filename': encodeURIComponent(file.name),
-          'Authorization': localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')!).accessToken : ''
-        },
-        body: file
-      })
-      if (!resp.ok) throw new Error('Upload failed')
+      await uploadMaterial(file)
       ElMessage.success('上传成功')
       loadData()
-    } catch {
-      ElMessage.error('上传失败')
+    } catch (e: any) {
+      ElMessage.error(e?.message || '上传失败')
     }
   }
 

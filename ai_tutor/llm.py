@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
-import urllib.error
-import urllib.request
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
+import httpx
+
 from .models import RetrievedChunk
-
-
-import re
 
 _DISCLAIMER_RE = re.compile(
     r"\n*\s*以上内容基于通用知识[，,]课程资料中暂未覆盖此部分[。.]?\s*$"
@@ -65,9 +64,8 @@ class EchoLLMClient:
     def generate_answer(self, question: str, context_chunks: list[RetrievedChunk], topic: str) -> str:
         if not context_chunks:
             return (
-                f"关于「{question}」（知识点：{topic}），这是一个该领域的基础概念。\n\n"
-                f"学习提示：建议从定义出发，结合传递函数框图和典型系统（如一阶/二阶系统）来理解。\n\n"
-                f"以上内容基于通用知识，课程资料中暂未覆盖此部分。"
+                f"课程资料中暂未找到与「{question}」（知识点：{topic}）直接相关的内容。\n\n"
+                f"学习建议：建议从定义出发，结合传递函数框图和典型系统（如一阶/二阶系统）来理解该知识点。"
             )
         summary = context_chunks[0].text[: self.max_context_chars]
         source_lines = "\n".join(
@@ -84,7 +82,7 @@ class EchoLLMClient:
 @dataclass
 class DeepSeekClient:
     api_key: str
-    model: str = "deepseek-v4-pro"
+    model: str = "deepseek-chat"
     base_url: str = "https://api.deepseek.com"
     timeout: float = 60.0
     max_retries: int = 3
@@ -96,7 +94,7 @@ class DeepSeekClient:
             return None
         return cls(
             api_key=api_key,
-            model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-pro"),
+            model=os.getenv("DEEPSEEK_MODEL", "deepseek-chat"),
             base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
         )
 
@@ -104,38 +102,32 @@ class DeepSeekClient:
         import time
 
         endpoint = self.base_url.rstrip("/") + "/chat/completions"
-        payload = json.dumps(
-            {
-                "model": self.model,
-                "messages": build_prompt(question, context_chunks, topic),
-                "temperature": 0.2,
-                "stream": False,
-                "thinking": {"type": "disabled"},
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
-        request = urllib.request.Request(
-            endpoint,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
+        payload = {
+            "model": self.model,
+            "messages": build_prompt(question, context_chunks, topic),
+            "temperature": 0.2,
+            "stream": False,
+            "thinking": {"type": "disabled"},
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
         last_exc: Exception | None = None
         for attempt in range(1, self.max_retries + 1):
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    data = json.loads(response.read().decode("utf-8"))
+                with httpx.Client(timeout=self.timeout) as client:
+                    response = client.post(endpoint, json=payload, headers=headers)
+                    response.raise_for_status()
+                    data = response.json()
                 return _strip_disclaimer(str(data["choices"][0]["message"]["content"]).strip())
-            except urllib.error.HTTPError as exc:
+            except httpx.HTTPStatusError as exc:
                 last_exc = exc
-                if exc.code == 503 and attempt < self.max_retries:
+                if exc.response.status_code == 503 and attempt < self.max_retries:
                     time.sleep(2 * attempt)
                     continue
                 raise RuntimeError(
-                    f"DeepSeek API 返回错误 {exc.code}: 服务繁忙，请稍后再试"
+                    f"DeepSeek API 返回错误 {exc.response.status_code}: 服务繁忙，请稍后再试"
                 ) from exc
             except Exception as exc:
                 last_exc = exc
@@ -163,5 +155,6 @@ class _FallbackLLMClient:
     def generate_answer(self, question: str, context_chunks: list[RetrievedChunk], topic: str) -> str:
         try:
             return _strip_disclaimer(self.primary.generate_answer(question, context_chunks, topic))
-        except Exception:
+        except Exception as exc:
+            logging.getLogger("ai_tutor.llm").warning("主 LLM 调用失败，降级到备用: %s", exc)
             return _strip_disclaimer(self.fallback.generate_answer(question, context_chunks, topic))

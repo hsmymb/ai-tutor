@@ -39,9 +39,10 @@ class AnswerResult:
     answered_from_materials: bool
     sources: list[RetrievedChunk]
     question_id: int | None = None
+    similar_questions: list[dict[str, Any]] | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "answer": self.answer,
             "topic": self.topic,
             "confidence": self.confidence,
@@ -49,6 +50,9 @@ class AnswerResult:
             "sources": [source.as_source() for source in self.sources],
             "question_id": self.question_id,
         }
+        if self.similar_questions:
+            result["similar_questions"] = self.similar_questions
+        return result
 
 
 @dataclass(frozen=True)

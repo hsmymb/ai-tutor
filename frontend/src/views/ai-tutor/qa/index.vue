@@ -34,12 +34,12 @@
           <ElUpload
             drag
             :http-request="handleUpload"
-            accept=".pptx,.pdf,.docx,.txt,.md"
+            accept=".pdf,.pptx"
             :show-file-list="false"
           >
             <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
             <template #tip>
-              <div class="el-upload__tip">支持 pptx / pdf / docx / txt / md 格式</div>
+              <div class="el-upload__tip">支持 PDF / PPTX 格式</div>
             </template>
           </ElUpload>
         </div>
@@ -77,16 +77,120 @@
       </ElCol>
       <ElCol :span="16">
         <div class="art-card">
-          <h4 class="mb-4">待复核问题</h4>
-          <ElTable :data="unanswered" stripe max-height="400">
+          <div class="flex justify-between items-center mb-4">
+            <div class="flex gap-3">
+              <h4
+                :class="reviewTab === 'unanswered' ? 'text-blue-600' : 'text-gray-400 cursor-pointer'"
+                @click="reviewTab = 'unanswered'"
+              >
+                低置信 ({{ unanswered.length }})
+              </h4>
+              <h4
+                :class="reviewTab === 'negative' ? 'text-red-600' : 'text-gray-400 cursor-pointer'"
+                @click="reviewTab = 'negative'; loadNegativeFeedback()"
+              >
+                负反馈 ({{ negativeFeedback.length }})
+              </h4>
+            </div>
+            <div class="flex gap-2">
+              <ElSelect v-if="reviewTab === 'unanswered'" v-model="reviewTopicFilter" placeholder="按话题筛选" clearable size="small" @change="loadUnanswered">
+                <ElOption v-for="t in topicOptions" :key="t" :label="t" :value="t" />
+              </ElSelect>
+              <ElButton
+                v-if="reviewTab === 'unanswered' && selectedIds.length > 0"
+                type="danger"
+                size="small"
+                @click="handleBatchDismiss"
+              >
+                批量忽略 ({{ selectedIds.length }})
+              </ElButton>
+            </div>
+          </div>
+          <!-- 低置信表格 -->
+          <ElTable v-if="reviewTab === 'unanswered'" :data="unanswered" stripe max-height="400" @selection-change="handleSelectionChange">
+            <ElTableColumn type="selection" width="40" />
             <ElTableColumn prop="question" label="问题" min-width="200" show-overflow-tooltip />
             <ElTableColumn prop="topic" label="话题" width="100" />
+            <ElTableColumn prop="confidence" label="置信度" width="90">
+              <template #default="{ row }">
+                <ElTag :type="row.confidence === 'low' ? 'danger' : 'warning'" size="small">
+                  {{ row.confidence }}
+                </ElTag>
+              </template>
+            </ElTableColumn>
             <ElTableColumn prop="created_at" label="时间" width="180">
               <template #default="{ row }">
                 {{ formatTime(row.created_at) }}
               </template>
             </ElTableColumn>
+            <ElTableColumn label="操作" width="100" align="center">
+              <template #default="{ row }">
+                <ElButton type="primary" link size="small" @click="openSupplement(row)">
+                  补充答案
+                </ElButton>
+              </template>
+            </ElTableColumn>
           </ElTable>
+          <!-- 负反馈表格 -->
+          <ElTable v-if="reviewTab === 'negative'" :data="negativeFeedback" stripe max-height="400">
+            <ElTableColumn prop="question" label="问题" min-width="180" show-overflow-tooltip />
+            <ElTableColumn prop="topic" label="话题" width="90" />
+            <ElTableColumn prop="feedback_notes" label="教师备注" min-width="150" show-overflow-tooltip />
+            <ElTableColumn prop="created_at" label="时间" width="140">
+              <template #default="{ row }">
+                {{ formatTime(row.created_at) }}
+              </template>
+            </ElTableColumn>
+            <ElTableColumn label="操作" width="100" align="center">
+              <template #default="{ row }">
+                <ElButton type="primary" link size="small" @click="openNotesDialog(row)">
+                  添加备注
+                </ElButton>
+              </template>
+            </ElTableColumn>
+          </ElTable>
+
+    <!-- 补充答案对话框 -->
+    <ElDialog v-model="supplementVisible" title="补充答案" width="560px">
+      <div class="mb-3">
+        <div class="text-sm text-gray-500 mb-1">原始问题：</div>
+        <div class="font-medium">{{ supplementTarget?.question }}</div>
+      </div>
+      <div class="mb-3">
+        <div class="text-sm text-gray-500 mb-1">AI 回答（低置信）：</div>
+        <div class="text-sm text-gray-600">{{ supplementTarget?.answer }}</div>
+      </div>
+      <ElInput
+        v-model="supplementText"
+        type="textarea"
+        :rows="5"
+        placeholder="输入正确的答案或补充知识点，提交后将自动入库供后续答疑引用..."
+      />
+      <template #footer>
+        <ElButton @click="supplementVisible = false">取消</ElButton>
+        <ElButton type="primary" @click="submitSupplementAnswer" :loading="supplementLoading">
+          提交并入库
+        </ElButton>
+      </template>
+    </ElDialog>
+
+    <!-- 教师备注对话框 -->
+    <ElDialog v-model="notesDialogVisible" title="添加教师备注" width="480px">
+      <div class="mb-3">
+        <div class="text-sm text-gray-500 mb-1">问题：</div>
+        <div class="font-medium">{{ notesTarget?.question }}</div>
+      </div>
+      <ElInput
+        v-model="notesText"
+        type="textarea"
+        :rows="4"
+        placeholder="记录为什么这个回答不好，以及如何改进..."
+      />
+      <template #footer>
+        <ElButton @click="notesDialogVisible = false">取消</ElButton>
+        <ElButton type="primary" @click="submitNotes" :loading="notesLoading">保存备注</ElButton>
+      </template>
+    </ElDialog>
         </div>
       </ElCol>
     </ElRow>
@@ -94,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-  import { fetchDashboardStats, fetchUnanswered, askQuestion as askApi, uploadMaterial } from '@/api/ai-tutor'
+  import { fetchDashboardStats, fetchUnanswered, askQuestion as askApi, uploadMaterial, submitSupplement, batchDismiss, fetchNegativeFeedback, updateFeedbackNotes } from '@/api/ai-tutor'
   import { ElMessage } from 'element-plus'
   import { renderMarkdown } from '@/utils/markdown'
 
@@ -102,9 +206,101 @@
 
   const stats = ref<Record<string, any>>({})
   const unanswered = ref<any[]>([])
+  const negativeFeedback = ref<any[]>([])
+  const reviewTab = ref<'unanswered' | 'negative'>('unanswered')
   const askQuestion = ref('')
   const askAnswer = ref('')
   const asking = ref(false)
+
+  // ── 补充答案 ──
+  const supplementVisible = ref(false)
+  const supplementTarget = ref<any>(null)
+  const supplementText = ref('')
+  const supplementLoading = ref(false)
+
+  function openSupplement(row: any) {
+    supplementTarget.value = row
+    supplementText.value = ''
+    supplementVisible.value = true
+  }
+
+  async function submitSupplementAnswer() {
+    if (!supplementText.value.trim()) {
+      ElMessage.warning('请输入补充内容')
+      return
+    }
+    supplementLoading.value = true
+    try {
+      await submitSupplement(supplementTarget.value.id, supplementText.value.trim())
+      ElMessage.success('补充内容已入库，后续答疑将引用该知识点')
+      supplementVisible.value = false
+      loadData()
+    } catch (e: any) {
+      ElMessage.error(e?.message || '提交失败')
+    } finally {
+      supplementLoading.value = false
+    }
+  }
+
+  // ── 批量审核 ──
+  const selectedIds = ref<number[]>([])
+  const reviewTopicFilter = ref('')
+  const topicOptions = ref<string[]>([])
+
+  function handleSelectionChange(rows: any[]) {
+    selectedIds.value = rows.map((r: any) => r.id)
+  }
+
+  async function handleBatchDismiss() {
+    if (selectedIds.value.length === 0) return
+    try {
+      const res = await batchDismiss(selectedIds.value)
+      ElMessage.success(`已忽略 ${res.dismissed} 个问题`)
+      selectedIds.value = []
+      loadData()
+    } catch (e: any) {
+      ElMessage.error(e?.message || '操作失败')
+    }
+  }
+
+  async function loadUnanswered() {
+    const topic = reviewTopicFilter.value || undefined
+    unanswered.value = await fetchUnanswered(topic)
+    // 提取话题选项
+    const topics = new Set(unanswered.value.map((r: any) => r.topic))
+    topicOptions.value = [...topics].sort()
+  }
+
+  async function loadNegativeFeedback() {
+    negativeFeedback.value = await fetchNegativeFeedback()
+  }
+
+  // ── 教师备注 ──
+  const notesDialogVisible = ref(false)
+  const notesTarget = ref<any>(null)
+  const notesText = ref('')
+  const notesLoading = ref(false)
+
+  function openNotesDialog(row: any) {
+    notesTarget.value = row
+    notesText.value = row.feedback_notes || ''
+    notesDialogVisible.value = true
+  }
+
+  async function submitNotes() {
+    if (!notesTarget.value) return
+    notesLoading.value = true
+    try {
+      await updateFeedbackNotes(notesTarget.value.id, notesText.value)
+      ElMessage.success('备注已保存')
+      notesDialogVisible.value = false
+      loadNegativeFeedback()
+    } catch (e: any) {
+      ElMessage.error(e?.message || '保存失败')
+    } finally {
+      notesLoading.value = false
+    }
+  }
 
   const renderedAnswer = computed(() => renderMarkdown(askAnswer.value))
 
@@ -129,12 +325,11 @@
 
   const loadData = async () => {
     try {
-      const [statsData, unansweredData] = await Promise.all([
+      const [statsData] = await Promise.all([
         fetchDashboardStats(),
-        fetchUnanswered()
+        loadUnanswered()
       ])
       stats.value = statsData
-      unanswered.value = unansweredData
     } catch (e) {
       console.error('Failed to load QA data:', e)
     }

@@ -312,12 +312,25 @@
       const charts = {};
       const TABLR_COLORS = ["#206bc4", "#2fb344", "#f59f00", "#d63939", "#17a2b8", "#6c757d", "#6f42c1"];
 
-      // Auth helper — extract credentials from URL (http://user:pass@host) and pass as header
+      // Auth helper — use sessionStorage; prompt on first visit
       const _creds = (() => {
+        const stored = sessionStorage.getItem("admin_auth");
+        if (stored) return stored;
         const u = new URL(window.location.href);
-        const user = u.username, pass = u.password;
-        if (user) { history.replaceState(null, "", u.origin + u.pathname + u.search); }
-        return user ? "Basic " + btoa(user + ":" + pass) : null;
+        const user = u.username;
+        if (user) {
+          const auth = "Basic " + btoa(user + ":" + u.password);
+          sessionStorage.setItem("admin_auth", auth);
+          history.replaceState(null, "", u.origin + u.pathname + u.search);
+          return auth;
+        }
+        const input = prompt("管理员用户名");
+        if (!input) return null;
+        const pwd = prompt("管理员密码");
+        if (pwd === null) return null;
+        const auth = "Basic " + btoa(input + ":" + pwd);
+        sessionStorage.setItem("admin_auth", auth);
+        return auth;
       })();
       const _origin = window.location.origin;
       function authHeaders(extra = {}) {
@@ -386,12 +399,13 @@
         if (!question) return;
         $("answerBox").classList.remove("empty");
         $("answerBox").textContent = "正在检索课程资料...";
-        const resp = await fetch(api("/api/ask"), {
+        const resp = await fetch(api("/api/v1/ask"), {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ question, user_id: "admin-preview" }),
         });
         const payload = await resp.json();
-        $("answerBox").innerHTML = `<p>${(payload.answer || "").replaceAll("\n", "<br>")}</p><footer class="text-secondary mt-3" style="font-size: 12px;">知识点：${payload.topic} · 置信度：${payload.confidence}</footer>`;
+        const answer = payload.data || payload;
+        $("answerBox").innerHTML = `<p>${(answer.answer || "").replaceAll("\n", "<br>")}</p><footer class="text-secondary mt-3" style="font-size: 12px;">知识点：${answer.topic} · 置信度：${answer.confidence}</footer>`;
         await loadOverview();
       }
 
@@ -429,10 +443,10 @@
           tooltip: { trigger: "axis" },
           legend: { data: ["提问数", "活跃学生"] },
           grid: { left: 40, right: 20, top: 40, bottom: 30 },
-          xAxis: { type: "category", data: trends.map(t => t.day) },
+          xAxis: { type: "category", data: trends.map(t => t.date) },
           yAxis: { type: "value" },
           series: [
-            { name: "提问数", type: "line", data: trends.map(t => t.questions), smooth: true, itemStyle: { color: TABLR_COLORS[0] }, areaStyle: { color: "rgba(32, 107, 196, 0.08)" } },
+            { name: "提问数", type: "line", data: trends.map(t => t.total), smooth: true, itemStyle: { color: TABLR_COLORS[0] }, areaStyle: { color: "rgba(32, 107, 196, 0.08)" } },
             { name: "活跃学生", type: "line", data: trends.map(t => t.students), smooth: true, itemStyle: { color: TABLR_COLORS[1] } },
           ],
         });
@@ -449,7 +463,7 @@
         initChart("chartTime", {
           color: TABLR_COLORS,
           tooltip: { trigger: "item" },
-          series: [{ type: "pie", radius: "65%", data: time.map(t => ({ name: t.period, value: t.count })),
+          series: [{ type: "pie", radius: "65%", data: time.map(t => ({ name: (t.hour >= 6 && t.hour < 12 ? "上午" : t.hour >= 12 && t.hour < 18 ? "下午" : t.hour >= 18 ? "晚上" : "深夜") + " " + t.hour + ":00", value: t.count })),
             label: { formatter: "{b}\n{c}次" } }],
         });
 

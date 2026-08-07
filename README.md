@@ -1,70 +1,100 @@
-# AI智控 — 微信公众号《自动控制原理》AI 答疑助手
+# AI智控 — 《自动控制原理》AI 答疑助手
 
-基于 RAG（检索增强生成）的轻量级教学辅助系统，将《自动控制原理》课程资料接入微信公众号，实现智能答疑、资料引用和学情统计。
+基于 RAG（检索增强生成）的教学辅助系统，将课程资料接入微信公众号和小程序，实现智能答疑、教师审核、学情分析。
 
 ## 功能特性
 
-- **微信公众号集成** — 通过公众号消息回调自动回答学生提问
-- **RAG 智能答疑** — 检索课程资料后生成带引用的精准回答
-- **多格式资料入库** — 支持 PDF / PPTX 课件自动解析与向量化
-- **管理后台** — 资料上传、问答记录查看、学情分析、CSV 导出
-- **本地演示模式** — 无 API Key 时自动使用假模型，方便流程演示
+- **微信公众号集成** — 消息回调自动回答，支持安全模式加解密
+- **微信小程序** — UniApp + Vue3 聊天界面，JWT 认证，历史记录与反馈
+- **RAG 智能答疑** — 检索课程资料后生成带引用的精准回答，低置信度标记供教师复核
+- **教师审核工作流** — 低置信问题一键补充答案，自动入库供后续引用
+- **多格式资料入库** — PDF / PPTX 自动解析、分块、向量化
+- **Vue3 管理后台** — 仪表盘统计、趋势图表、话题分布、学生预警、CSV 导出
+- **结构化日志** — JSON 格式请求日志，便于线上排查
+- **本地演示模式** — 无 API Key 时自动使用 echo 模型，方便流程演示
 
 ## 项目结构
 
 ```
-ai_tutor/
-├── __main__.py        # 启动入口
-├── app.py             # FastAPI 路由与应用工厂
-├── rag.py             # RAG 核心服务（检索 + 生成）
-├── storage.py         # SQLite 持久化与向量检索
-├── embeddings.py      # DashScope 向量嵌入
-├── llm.py             # DeepSeek 大语言模型客户端
-├── chunking.py        # 文本切块与知识点分类
-├── extractors.py      # PDF / PPTX 文本提取
-├── ingestion.py       # 资料入库流水线
-├── wechat.py          # 微信签名校验与 XML 解析
-├── config.py          # 环境变量配置
-├── models.py          # 数据模型定义
-├── static/admin.css   # 管理后台样式
-└── templates/admin.html  # 管理后台模板
+教学助手/
+├── ai_tutor/                  # Python 后端 (FastAPI)
+│   ├── app.py                 # 应用工厂、路由、lifespan
+│   ├── rag.py                 # RAG 核心服务
+│   ├── storage.py             # SQLite 持久化与向量检索
+│   ├── embeddings.py          # DashScope / 本地哈希 embedding
+│   ├── llm.py                 # DeepSeek / echo LLM 客户端
+│   ├── chunking.py            # 文本切块与 8 大知识点分类
+│   ├── extractors.py          # PDF / PPTX 文本提取
+│   ├── ingestion.py           # 资料入库流水线
+│   ├── wechat.py              # 微信签名、XML、消息加解密
+│   ├── wx_miniprogram.py      # 小程序 code2session + token 缓存
+│   ├── logging_config.py      # 结构化日志配置
+│   ├── config.py              # 环境变量配置
+│   └── models.py              # 数据模型
+├── frontend/                  # Vue3 + Element Plus 管理后台
+│   └── src/
+│       ├── api/ai-tutor/      # 类型安全的 API 客户端
+│       ├── views/ai-tutor/    # 问答、资料、分析、预警 4 个页面
+│       └── types/api/         # TypeScript 类型定义
+├── miniprogram/               # 微信小程序 (UniApp + Vue3)
+│   └── pages/                 # 聊天、历史、我的 3 个 Tab
+├── tests/                     # 56 个测试（API + storage + crypto + core + LaTeX）
+├── docs/                      # pgvector 迁移方案等文档
+├── .env.example               # 环境变量模板
+└── requirements.txt           # Python 依赖
 ```
 
 ## 快速启动
 
+### 后端
+
 ```bash
 python -m venv .venv
-source .venv/Scripts/activate  # Windows: .venv\Scripts\Activate.ps1
+source .venv/Scripts/activate   # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env           # Windows: copy .env.example .env
-python -m ai_tutor
+cp .env.example .env             # 编辑 .env 填入 API Key
+python -m ai_tutor               # 启动在 http://localhost:8001
+```
+
+### 前端
+
+```bash
+cd frontend
+pnpm install
+pnpm dev                         # 启动在 http://localhost:5173
 ```
 
 启动后访问：
 
-- 管理后台：http://127.0.0.1:8000/admin
-- 健康检查：http://127.0.0.1:8000/health
+- 管理后台：http://localhost:5173/ai-tutor/qa
+- 旧版管理页：http://localhost:8001/admin（Basic Auth）
+- 健康检查：http://localhost:8001/health
+- API 文档：http://localhost:8001/docs
 
 ## 环境变量
 
-在项目根目录创建 `.env` 文件（参考 `.env.example`）：
+参考 `.env.example`，主要配置项：
 
-| 变量 | 说明 | 必填 |
-|------|------|------|
-| `WECHAT_TOKEN` | 公众号后台配置的 Token | 是 |
-| `DEEPSEEK_API_KEY` | DeepSeek API Key | 否（缺省为演示模式） |
-| `DASHSCOPE_API_KEY` | 阿里云百炼 DashScope API Key | 否（缺省为演示模式） |
-| `AI_TUTOR_DB` | SQLite 数据库路径，默认 `data/ai_tutor.db` | 否 |
-| `AI_TUTOR_UPLOAD_DIR` | 上传文件目录，默认 `data/uploads` | 否 |
-
-## 公众号配置
-
-1. 在公众号后台启用服务器配置。
-2. URL 填写公网可访问地址，如 `https://你的域名/wechat/callback`。
-3. Token 与 `.env` 中的 `WECHAT_TOKEN` 保持一致。
-4. MVP 阶段建议选明文消息模式。
-
-本地开发可用内网穿透工具将 `http://127.0.0.1:8000` 暴露为 HTTPS 地址。
+| 变量 | 说明 | 默认值 |
+|------|------|--------|
+| `DEEPSEEK_API_KEY` | DeepSeek API Key（空则用 echo 模式） | 空 |
+| `DEEPSEEK_MODEL` | DeepSeek 模型名 | `deepseek-chat` |
+| `DASHSCOPE_API_KEY` | 阿里云百炼 API Key（空则用本地哈希） | 空 |
+| `WECHAT_TOKEN` | 公众号后台 Token | `change-me` |
+| `JWT_SECRET` | API 认证密钥（生产环境必须修改） | `change-me-jwt-secret` |
+| `ADMIN_USERNAME` | 管理员用户名 | `admin` |
+| `ADMIN_PASSWORD_HASH` | 管理员密码 bcrypt 哈希（生产环境必须配置） | 空 |
+| `MINIPROGRAM_APPID` | 微信小程序 AppID | 空 |
+| `MINIPROGRAM_SECRET` | 微信小程序 Secret | 空 |
+| `LOG_FORMAT` | 日志格式 `json` 或 `text` | `json` |
+| `ENV` | 运行环境 `development` 或 `production` | `development` |
+| `MAX_UPLOAD_SIZE` | 上传文件大小限制（字节） | `52428800` (50MB) |
+| `CONFIDENCE_THRESHOLD` | 检索置信度阈值 | `0.18` |
+| `TOPIC_BOOST` | 话题匹配加分 | `0.08` |
+| `THREAD_POOL_WORKERS` | 线程池大小 | `4` |
+| `RATE_LIMIT_MAX_REQUESTS` | 限流窗口内最大请求数 | `20` |
+| `RATE_LIMIT_WINDOW_SECONDS` | 限流窗口大小（秒） | `60` |
+| `INGESTION_EMBEDDING_WORKERS` | 导入时嵌入计算并发数 | `4` |
 
 ## 测试
 
@@ -72,11 +102,19 @@ python -m ai_tutor
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖：课程资料切块与知识点分类、有依据回答与无依据拒答、微信签名校验与 XML 解析、学情统计（不含个人 OpenID）。
+56 个测试覆盖：FastAPI 端点集成（TestClient）、storage CRUD、WeChatCrypto 加解密、RAG 检索生成、LaTeX 公式转换、学情统计。
+
+## 架构
+
+- **后端**：FastAPI + SQLite + numpy 余弦相似度检索
+- **前端**：Vue 3.5 + Element Plus + ECharts 6 + TailwindCSS 4 + Vite 7
+- **小程序**：UniApp + Vue 3，3 个 Tab 页（聊天/历史/我的）
+- **认证**：JWT Bearer（API v1）+ HTTP Basic Auth（旧版 admin）
+- **向量搜索**：全表扫描 + numpy 余弦相似度（规划迁移至 pgvector）
 
 ## 后续规划
 
-- 迁移至 PostgreSQL + pgvector
-- 教师审核知识库补充流程
-- 题库、作业解析与章节学习路径
-- 小程序端接入
+- [ ] PostgreSQL + pgvector 迁移（方案见 `docs/pgvector-migration-plan.md`）
+- [ ] 题库、作业解析与章节学习路径
+- [ ] 微信消息安全模式对接
+- [ ] 小程序 AppID 配置后联调

@@ -5,10 +5,10 @@ import json
 import math
 import os
 import re
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import Protocol
+
+import httpx
 
 from .chunking import TOPIC_KEYWORDS
 
@@ -81,20 +81,17 @@ class DashScopeEmbeddingClient:
 
     def embed(self, text: str) -> list[float]:
         endpoint = self.base_url.rstrip("/") + "/embeddings"
-        payload = json.dumps({"model": self.model, "input": text}, ensure_ascii=False).encode("utf-8")
-        request = urllib.request.Request(
-            endpoint,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
+        payload = {"model": self.model, "input": text}
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                data = json.loads(response.read().decode("utf-8"))
-        except urllib.error.URLError as exc:
+            with httpx.Client(timeout=self.timeout) as client:
+                response = client.post(endpoint, json=payload, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPError as exc:
             raise RuntimeError(f"DashScope embedding request failed: {exc}") from exc
         return [float(value) for value in data["data"][0]["embedding"]]
 

@@ -1,5 +1,6 @@
 import { marked } from 'marked'
 import katex from 'katex'
+import DOMPurify from 'dompurify'
 
 // KaTeX CSS — import once globally
 import 'katex/dist/katex.min.css'
@@ -78,6 +79,12 @@ export function renderMarkdown(text: string): string {
   // Step 3: Restore KaTeX placeholders
   html = html.replace(/%%KATEX_(\d+)%%/g, (_match, idx: string) => {
     return placeholders[parseInt(idx)] ?? ''
+  })
+
+  // Step 4: Sanitize HTML to prevent XSS
+  html = DOMPurify.sanitize(html, {
+    ADD_TAGS: ['span', 'div'],
+    ADD_ATTR: ['class'],
   })
 
   return html

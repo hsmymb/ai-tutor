@@ -1,0 +1,25 @@
+# AI智控 systemd 服务文件
+# 复制到 /etc/systemd/system/ai-tutor.service
+# 用法: sudo cp deploy/ai-tutor.service /etc/systemd/system/
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable ai-tutor
+#        sudo systemctl start ai-tutor
+
+[Unit]
+Description=AI智控 - 自动控制原理AI答疑助手
+After=network.target
+
+[Service]
+Type=exec
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/ai-tutor
+EnvironmentFile=/opt/ai-tutor/.env
+ExecStart=/opt/ai-tutor/venv/bin/gunicorn -c gunicorn.conf.py ai_tutor.app:app
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

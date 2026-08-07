@@ -19,9 +19,9 @@ This repository contains a lightweight FastAPI RAG MVP for an "AI智控" WeChat 
 - Start the app:
   `python -m ai_tutor`
 - Admin dashboard:
-  `http://127.0.0.1:8000/admin`
+  `http://127.0.0.1:8001/admin`
 - Health check:
-  `http://127.0.0.1:8000/health`
+  `http://127.0.0.1:8001/health`
 - Run tests:
   `python -m unittest discover -s tests -v`
 

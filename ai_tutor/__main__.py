@@ -1,25 +1,29 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
+import os
 
-# Add .codex_deps to path so vendored dotenv is available, then remove it
-# to avoid conflicts with system-installed packages (e.g. pydantic_core ABI).
-_deps = Path(__file__).resolve().parent.parent / ".codex_deps"
-if _deps.is_dir():
-    sys.path.insert(0, str(_deps))
-    from dotenv import load_dotenv
-    sys.path.remove(str(_deps))
-else:
-    from dotenv import load_dotenv
+from dotenv import load_dotenv
+
+from ai_tutor.logging_config import setup_logging
+
 
 load_dotenv()
 
-import uvicorn
-
 
 def main() -> None:
-    uvicorn.run("ai_tutor.app:app", host="0.0.0.0", port=8000, reload=True)
+    json_format = os.getenv("LOG_FORMAT", "json").lower() == "json"
+    setup_logging(json_format=json_format)
+
+    if os.getenv("ENV", "development").lower() == "production":
+        # Production mode: run with gunicorn.
+        import subprocess
+
+        subprocess.run(["gunicorn", "-c", "gunicorn.conf.py", "ai_tutor.app:app"])
+    else:
+        # Development mode: run uvicorn with hot reload.
+        import uvicorn
+
+        uvicorn.run("ai_tutor.app:app", host="0.0.0.0", port=8001, reload=True)
 
 
 if __name__ == "__main__":

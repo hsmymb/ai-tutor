@@ -4,6 +4,10 @@ import concurrent.futures
 import csv
 import io
 import json
+import logging as _logging
+import os
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -18,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
@@ -27,12 +31,13 @@ from .embeddings import EmbeddingClient, default_embedding_client
 from .ingestion import ingest_material
 from .llm import LLMClient, default_llm_client
 from .rag import RagService
-from .storage import SQLiteStore
-from .wechat import compact_wechat_answer, help_text, parse_message, render_text_response, verify_signature
+from .storage import SQLiteStore, user_hash
+from .wechat import WeChatCrypto, compact_wechat_answer, help_text, parse_message, render_text_response, verify_signature
+from .wx_miniprogram import MiniProgramClient
 
 
 class AskRequest(BaseModel):
-    question: str
+    question: str = Field(..., min_length=1, max_length=2000)
     user_id: str = "api-user"
 
 
@@ -75,8 +80,66 @@ def create_app(
     store = store or SQLiteStore(settings.database_path)
     embedding_client = embedding_client or default_embedding_client()
     llm_client = llm_client or default_llm_client()
-    rag_service = RagService(store=store, embedding_client=embedding_client, llm_client=llm_client)
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+    rag_service = RagService(
+        store=store,
+        embedding_client=embedding_client,
+        llm_client=llm_client,
+        confidence_threshold=settings.confidence_threshold,
+        topic_boost=settings.topic_boost,
+    )
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=settings.thread_pool_workers)
+
+    def _safe_upload_path(raw_path: str) -> Path:
+        """校验路径必须在 upload_dir 内，防止路径穿越攻击。"""
+        resolved = Path(raw_path).expanduser().resolve()
+        upload_root = settings.upload_dir.resolve()
+        if not str(resolved).startswith(str(upload_root) + os.sep) and resolved != upload_root:
+            raise HTTPException(status_code=403, detail="路径不在允许的上传目录内")
+        return resolved
+
+    # ── SQLite-backed rate limiter (shared across workers) ──
+    def _init_rate_limit_table():
+        import sqlite3 as _sqlite3
+        settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = _sqlite3.connect(str(settings.database_path))
+        try:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS rate_limit ("
+                "  key TEXT NOT NULL,"
+                "  ts REAL NOT NULL"
+                ")"
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_rl_key_ts ON rate_limit(key, ts)")
+            conn.commit()
+        finally:
+            conn.close()
+    _init_rate_limit_table()
+
+    def _check_rate_limit(key: str) -> None:
+        """检查速率限制（SQLite 共享存储），超出则抛出 429。"""
+        import sqlite3 as _sqlite3
+        now = time.monotonic()
+        cutoff = now - settings.rate_limit_window_seconds
+        conn = _sqlite3.connect(str(settings.database_path))
+        try:
+            conn.execute("DELETE FROM rate_limit WHERE key = ? AND ts < ?", (key, cutoff))
+            row = conn.execute("SELECT COUNT(*) AS n FROM rate_limit WHERE key = ?", (key,)).fetchone()
+            if row[0] >= settings.rate_limit_max_requests:
+                raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试")
+            conn.execute("INSERT INTO rate_limit (key, ts) VALUES (?, ?)", (key, now))
+            conn.commit()
+        finally:
+            conn.close()
+
+    miniprogram_client = MiniProgramClient(
+        appid=settings.miniprogram_appid,
+        secret=settings.miniprogram_secret,
+    ) if settings.miniprogram_appid else None
+    wechat_crypto = WeChatCrypto(
+        token=settings.wechat_token,
+        encoding_aes_key=settings.wechat_encoding_aes_key,
+        appid=settings.wechat_appid,
+    ) if settings.wechat_encoding_aes_key and settings.wechat_appid else None
     oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
     # ── Auth helpers ──────────────────────────────────────
@@ -94,7 +157,8 @@ def create_app(
         try:
             decoded = base64.b64decode(auth_header[6:]).decode("utf-8")
             username, _, password = decoded.partition(":")
-        except Exception:
+        except Exception as exc:
+            _logging.getLogger("ai_tutor.auth").debug("Basic Auth 解码失败: %s", exc)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials",
@@ -132,15 +196,80 @@ def create_app(
 
     # ── App setup ─────────────────────────────────────────
 
-    app = FastAPI(title="AI智控 - 自动控制原理答疑助手", version="0.2.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # startup
+        store.initialize()
+        store.cleanup_expired()
+        settings.upload_dir.mkdir(parents=True, exist_ok=True)
+
+        logger = _logging.getLogger("ai_tutor.startup")
+        logger.info("AI智控 v0.3.0 启动中...")
+        logger.info("  数据库: %s", settings.database_path)
+        logger.info("  上传目录: %s", settings.upload_dir)
+
+        is_production = os.getenv("ENV", "development").lower() == "production"
+        warnings: list[str] = []
+        fatal: list[str] = []
+        if settings.jwt_secret in ("change-me-jwt-secret", ""):
+            if is_production:
+                fatal.append("JWT_SECRET 使用默认值，生产环境必须设置强密钥")
+            else:
+                warnings.append("JWT_SECRET 使用默认值，请在 .env 中设置强密钥")
+        if settings.wechat_token == "change-me":
+            warnings.append("WECHAT_TOKEN 使用默认值，请在 .env 中配置公众号 Token")
+        if not settings.miniprogram_appid:
+            warnings.append("小程序未配置：MINIPROGRAM_APPID 为空，小程序登录功能不可用")
+        if not settings.admin_password_hash:
+            if is_production:
+                fatal.append("管理员密码未配置：ADMIN_PASSWORD_HASH 为空")
+            else:
+                warnings.append("管理员密码未配置：ADMIN_PASSWORD_HASH 为空")
+
+        if warnings:
+            logger.warning("启动检查发现以下问题：")
+            for w in warnings:
+                logger.warning("  ⚠ %s", w)
+        if fatal:
+            logger.error("启动检查发现致命问题：")
+            for f in fatal:
+                logger.error("  ✗ %s", f)
+            raise RuntimeError("配置校验失败，请修复上述致命问题后重试")
+        if not warnings:
+            logger.info("  所有配置项检查通过 ✓")
+
+        yield
+
+        # shutdown
+        executor.shutdown(wait=False)
+
+    app = FastAPI(title="AI智控 - 自动控制原理答疑助手", version="0.3.0", lifespan=lifespan)
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://localhost:5174", "http://localhost:5175", "http://127.0.0.1:5173"],
+        allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    _req_logger = _logging.getLogger("ai_tutor.access")
+
+    @app.middleware("http")
+    async def log_requests(request: Request, call_next):
+        """记录每个请求的方法、路径、状态码和耗时。"""
+        start = time.monotonic()
+        response = await call_next(request)
+        duration_ms = round((time.monotonic() - start) * 1000, 1)
+        # 跳过静态资源和健康检查的噪音日志
+        path = request.url.path
+        if not (path.startswith("/static") or path == "/health"):
+            _req_logger.info(
+                "%s %s → %s (%sms)",
+                request.method, path, response.status_code, duration_ms,
+                extra={"method": request.method, "path": path, "status": response.status_code, "duration_ms": duration_ms},
+            )
+        return response
 
     @app.middleware("http")
     async def wrap_api_v1_responses(request: Request, call_next):
@@ -149,14 +278,26 @@ def create_app(
         path = request.url.path
         if not (path.startswith("/api/v1/") and response.headers.get("content-type", "").startswith("application/json")):
             return response
+        # Read the response body
         body = b""
         async for chunk in response.body_iterator:  # type: ignore[attr-defined]
             body += chunk if isinstance(chunk, bytes) else chunk.encode()
         try:
             original = json.loads(body)
         except (ValueError, TypeError):
-            original = body.decode("utf-8", errors="replace")
-        wrapped = json.dumps({"code": 200, "msg": "success", "data": original}, ensure_ascii=False)
+            return Response(content=body, status_code=response.status_code,
+                            headers={k: v for k, v in response.headers.items()
+                                     if k.lower() not in ("content-length", "content-encoding", "transfer-encoding")},
+                            media_type="application/json")
+        # Skip if already wrapped in { code, msg, data } format
+        if isinstance(original, dict) and "code" in original and "msg" in original and "data" in original:
+            return Response(content=body, status_code=response.status_code,
+                            headers={k: v for k, v in response.headers.items()
+                                     if k.lower() not in ("content-length", "content-encoding", "transfer-encoding")},
+                            media_type="application/json")
+        status_code = response.status_code
+        msg = "success" if 200 <= status_code < 300 else "error"
+        wrapped = json.dumps({"code": status_code, "msg": msg, "data": original}, ensure_ascii=False)
         headers = {k: v for k, v in response.headers.items() if k.lower() not in ("content-length", "content-encoding", "transfer-encoding")}
         return Response(content=wrapped, status_code=response.status_code, headers=headers, media_type="application/json")
 
@@ -166,21 +307,49 @@ def create_app(
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-    @app.on_event("startup")
-    def startup() -> None:
-        store.initialize()
-        settings.upload_dir.mkdir(parents=True, exist_ok=True)
-
     # ── Health ────────────────────────────────────────────
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    # ── WeChat callback (unchanged) ───────────────────────
+    @app.get("/health/ready")
+    def health_ready() -> dict[str, Any]:
+        """检查数据库连通性和上传目录可写性。"""
+        issues: list[str] = []
+        db_err = store.check_db_connection()
+        if db_err:
+            issues.append(f"database: {db_err}")
+        upload_dir = settings.upload_dir
+        if not upload_dir.exists():
+            issues.append(f"upload_dir not found: {upload_dir}")
+        elif not os.access(upload_dir, os.W_OK):
+            issues.append(f"upload_dir not writable: {upload_dir}")
+        if issues:
+            return {"status": "not_ready", "issues": issues}
+        return {"status": "ready", "database": "ok", "upload_dir": "ok"}
+
+    # ── WeChat callback ───────────────────────────────
+
+    def _wrap_wechat_reply(reply_xml: str, timestamp: str, nonce: str, msg_signature: str) -> Response:
+        """包装微信回复，安全模式下加密。"""
+        if wechat_crypto and timestamp and nonce:
+            try:
+                encrypted = wechat_crypto.encrypt(reply_xml, timestamp, nonce)
+                return Response(encrypted, media_type="application/xml")
+            except Exception:
+                pass
+        return Response(reply_xml, media_type="application/xml")
+
+    @app.get("/wechat/ping")
+    def wechat_ping() -> PlainTextResponse:
+        return PlainTextResponse("pong")
 
     @app.get("/wechat/callback")
     def wechat_verify(signature: str, timestamp: str, nonce: str, echostr: str) -> PlainTextResponse:
+        _logging.getLogger("ai_tutor.wechat").info(
+            "WeChat verify: sig=%s ts=%s nonce=%s", signature[:8], timestamp, nonce,
+        )
         if not verify_signature(
             token=settings.wechat_token,
             timestamp=timestamp,
@@ -191,30 +360,72 @@ def create_app(
         return PlainTextResponse(echostr)
 
     @app.post("/wechat/callback")
-    async def wechat_callback(request: Request) -> Response:
-        message = parse_message((await request.body()).decode("utf-8"))
+    async def wechat_callback(
+        request: Request,
+        timestamp: str = "",
+        nonce: str = "",
+        msg_signature: str = "",
+    ) -> Response:
+        raw_body = (await request.body()).decode("utf-8")
+        _logger = _logging.getLogger("ai_tutor.wechat")
+
+        # 安全模式：检测加密消息并解密
+        if wechat_crypto and "<Encrypt>" in raw_body:
+            _logger.debug("收到加密消息，解密中...")
+            try:
+                xml_body = wechat_crypto.decrypt(raw_body, timestamp, nonce)
+            except Exception as exc:
+                _logger.warning("消息解密失败: %s", exc)
+                return PlainTextResponse("invalid message", status_code=400)
+        else:
+            xml_body = raw_body
+
+        message = parse_message(xml_body)
+        if message.msg_type == "event" and message.event.lower() == "subscribe":
+            welcome = (
+                "欢迎关注 AI智控！\n\n"
+                "我是《自动控制原理》AI 答疑助手，你可以直接发送课程问题，如：\n"
+                "• 根轨迹怎么画？\n"
+                "• 劳斯判据怎么用？\n"
+                "• 什么是频域裕度？\n\n"
+                "发送「帮助」查看完整功能。"
+            )
+            reply_xml = render_text_response(message, welcome)
+            return _wrap_wechat_reply(reply_xml, timestamp, nonce, msg_signature)
         if message.msg_type != "text":
-            return Response(render_text_response(message, "目前仅支持文本问题。发送「帮助」查看用法。"), media_type="application/xml")
+            reply_xml = render_text_response(message, "目前仅支持文本问题。发送「帮助」查看用法。")
+            return _wrap_wechat_reply(reply_xml, timestamp, nonce, msg_signature)
+
         if store.mark_wechat_seen(message.msg_id):
-            return Response(render_text_response(message, "问题已收到，请稍后发送「继续」查看结果。"), media_type="application/xml")
+            reply_xml = render_text_response(message, "问题已收到，请稍后发送「继续」查看结果。")
+            return _wrap_wechat_reply(reply_xml, timestamp, nonce, msg_signature)
 
         content = message.content.strip()
         if content in {"帮助", "help", "Help", "HELP"}:
-            return Response(render_text_response(message, help_text()), media_type="application/xml")
+            return _wrap_wechat_reply(render_text_response(message, help_text()), timestamp, nonce, msg_signature)
         if content == "继续":
             pending = store.latest_pending_answer(message.from_user)
-            answer = pending["answer"] if pending else "暂无可继续查看的答案。你可以直接发送新的课程问题。"
-            return Response(render_text_response(message, answer), media_type="application/xml")
+            if pending:
+                answer = compact_wechat_answer(pending["answer"], max_chars=2000)
+            else:
+                answer = "暂无可继续查看的答案。你可以直接发送新的课程问题。"
+            return _wrap_wechat_reply(render_text_response(message, answer), timestamp, nonce, msg_signature)
         if content in {"反馈 有用", "有用", "反馈有用"}:
             question_id = store.get_last_question_id(message.from_user)
             if question_id:
                 store.record_feedback(question_id, useful=True)
-            return Response(render_text_response(message, "收到反馈，谢谢。"), media_type="application/xml")
+            return _wrap_wechat_reply(render_text_response(message, "收到反馈，谢谢。"), timestamp, nonce, msg_signature)
         if content in {"反馈 没用", "没用", "反馈没用"}:
             question_id = store.get_last_question_id(message.from_user)
             if question_id:
                 store.record_feedback(question_id, useful=False)
-            return Response(render_text_response(message, "收到反馈，我会把这类问题列入老师复核清单。"), media_type="application/xml")
+            return _wrap_wechat_reply(render_text_response(message, "收到反馈，我会把这类问题列入老师复核清单。"), timestamp, nonce, msg_signature)
+
+        # 速率限制：每用户每分钟最多 20 次
+        try:
+            _check_rate_limit(f"wechat:{message.from_user}")
+        except HTTPException:
+            return _wrap_wechat_reply(render_text_response(message, "提问太频繁了，请稍等一会儿再试。"), timestamp, nonce, msg_signature)
 
         future = executor.submit(rag_service.answer, content, user_id=message.from_user)
         try:
@@ -223,22 +434,107 @@ def create_app(
             compact_answer = compact_wechat_answer(full_answer, max_chars=settings.wechat_answer_max_chars)
             if compact_answer != full_answer:
                 store.cache_pending_answer(message.from_user, content, result.as_dict())
-            return Response(render_text_response(message, compact_answer), media_type="application/xml")
+            return _wrap_wechat_reply(render_text_response(message, compact_answer), timestamp, nonce, msg_signature)
         except concurrent.futures.TimeoutError:
             future.add_done_callback(
                 lambda done: store.cache_pending_answer(message.from_user, content, done.result().as_dict())
             )
-            return Response(
+            return _wrap_wechat_reply(
                 render_text_response(message, "已收到问题，正在结合课程资料生成答案。稍后发送「继续」查看结果。"),
-                media_type="application/xml",
+                timestamp, nonce, msg_signature,
             )
 
     # ── Public API ────────────────────────────────────────
 
     @app.post("/api/v1/ask")
-    def api_ask(payload: AskRequest) -> dict[str, Any]:
-        result = rag_service.answer(payload.question, user_id=payload.user_id)
+    async def api_ask(payload: AskRequest, token: str | None = Depends(oauth2_scheme)) -> dict[str, Any]:
+        user_id = payload.user_id
+        if token:
+            try:
+                token_data = verify_access_token(token, settings.jwt_secret)
+                user_id = token_data.get("sub", payload.user_id)
+            except Exception as exc:
+                _logging.getLogger("ai_tutor.auth").debug("JWT 验证失败，降级为请求体 user_id: %s", exc)
+        _check_rate_limit(f"ask:{user_id}")
+        import asyncio
+        loop = asyncio.get_running_loop()
+        result = await loop.run_in_executor(executor, lambda: rag_service.answer(payload.question, user_id=user_id))
         return result.as_dict()
+
+    @app.get("/api/v1/similar-questions")
+    def api_similar_questions(
+        question_id: int = Query(...),
+        user: dict = Depends(get_current_user),
+    ) -> list[dict[str, Any]]:
+        """获取与指定问题相似的历史问题。"""
+        embedding = store.get_question_embedding(question_id)
+        if not embedding:
+            return []
+        return store.similar_questions(embedding, exclude_id=question_id, limit=3)
+
+    # ── Mini Program API ──────────────────────────────────
+
+    @app.post("/api/v1/miniprogram/auth")
+    async def miniprogram_auth(request: Request) -> dict[str, Any]:
+        """微信小程序登录：用 wx.login 返回的 code 换取 openid，签发 JWT。"""
+        if not miniprogram_client:
+            raise HTTPException(status_code=503, detail="Mini Program not configured")
+        body = await request.json()
+        code = body.get("code", "")
+        if not code:
+            raise HTTPException(status_code=400, detail="Missing code parameter")
+        try:
+            session = miniprogram_client.code_to_session(code)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        openid = session.get("openid")
+        if not openid:
+            raise HTTPException(status_code=502, detail="Failed to obtain openid")
+        token = create_access_token({"sub": openid}, settings.jwt_secret)
+        return {"access_token": token, "token_type": "bearer", "openid": openid}
+
+    @app.get("/api/v1/history")
+    def api_history(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=20, ge=1, le=100),
+        user: dict = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """返回当前用户的历史提问列表（分页）。"""
+        user_openid = user.get("sub", "")
+        uid_hash = user_hash(user_openid)
+        return store.user_question_history(uid_hash, page=page, page_size=page_size)
+
+    @app.post("/api/v1/feedback")
+    async def api_feedback(
+        request: Request,
+        user: dict = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """提交反馈。"""
+        body = await request.json()
+        question_id = body.get("question_id")
+        useful = body.get("useful", True)
+        if not question_id:
+            raise HTTPException(status_code=400, detail="Missing question_id")
+        store.record_feedback(int(question_id), useful=bool(useful))
+        return {"ok": True}
+
+    @app.get("/api/v1/user/stats")
+    def api_user_stats(user: dict = Depends(get_current_user)) -> dict[str, Any]:
+        """返回当前用户的统计数据（供小程序'我的'页面）。"""
+        user_openid = user.get("sub", "")
+        return store.user_stats(user_hash(user_openid))
+
+    @app.get("/api/v1/user/streak")
+    def api_user_streak(user: dict = Depends(get_current_user)) -> dict[str, Any]:
+        """返回当前用户的学习打卡数据。"""
+        user_openid = user.get("sub", "")
+        return store.user_streak(user_hash(user_openid))
+
+    @app.get("/api/v1/suggestions")
+    def api_suggestions(user: dict = Depends(get_current_user)) -> list[dict[str, str]]:
+        """返回个性化的学习建议问题。"""
+        user_openid = user.get("sub", "")
+        return store.question_suggestions(user_hash(user_openid))
 
     # ── Template-compatible API (Art Design Pro) ──────────
     # These endpoints return { code, msg, data } format expected by the frontend.
@@ -333,6 +629,10 @@ def create_app(
     def api_dashboard_time_dist(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
         return store.time_distribution()
 
+    @app.get("/api/v1/dashboard/coverage")
+    def api_dashboard_coverage(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
+        return store.topic_coverage()
+
     @app.get("/api/v1/dashboard/warnings")
     def api_dashboard_warnings(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
         return store.struggling_students()
@@ -340,34 +640,112 @@ def create_app(
     # ── API v1: Review ────────────────────────────────────
 
     @app.get("/api/v1/review/unanswered")
-    def api_review_unanswered(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
-        return store.unanswered()
+    def api_review_unanswered(
+        user: dict = Depends(get_current_user),
+        topic: str | None = Query(default=None),
+    ) -> list[dict[str, Any]]:
+        return store.unanswered(topic=topic)
+
+    @app.post("/api/v1/review/batch-dismiss")
+    async def api_review_batch_dismiss(
+        request: Request,
+        user: dict = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """批量忽略待复核问题。"""
+        body = await request.json()
+        ids = body.get("question_ids", [])
+        if not ids:
+            raise HTTPException(status_code=400, detail="缺少 question_ids")
+        count = store.batch_dismiss(ids)
+        return {"ok": True, "dismissed": count}
+
+    @app.get("/api/v1/review/negative-feedback")
+    def api_review_negative_feedback(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
+        """获取收到负反馈的问题列表。"""
+        return store.negative_feedback_questions()
+
+    @app.post("/api/v1/review/feedback-notes")
+    async def api_update_feedback_notes(
+        request: Request,
+        user: dict = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """更新问题的教师备注。"""
+        body = await request.json()
+        question_id = body.get("question_id")
+        notes = body.get("notes", "")
+        if not question_id:
+            raise HTTPException(status_code=400, detail="缺少 question_id")
+        store.update_feedback_notes(int(question_id), notes)
+        return {"ok": True}
+
+    @app.get("/api/v1/dashboard/feedback-by-topic")
+    def api_feedback_by_topic(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
+        """按话题统计正负反馈。"""
+        return store.feedback_by_topic()
+
+    @app.post("/api/v1/review/supplement")
+    async def api_review_supplement(
+        request: Request,
+        user: dict = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        """教师补充低置信问题的答案，内容自动入库作为知识补充。"""
+        body = await request.json()
+        question_id = body.get("question_id")
+        supplement_text = body.get("text", "").strip()
+        if not question_id or not supplement_text:
+            raise HTTPException(status_code=400, detail="缺少 question_id 或 text")
+        topic = store.get_question_topic(int(question_id))
+        if not topic:
+            raise HTTPException(status_code=404, detail="问题不存在")
+        # 生成 embedding 并入库
+        embedding = embedding_client.embed(supplement_text)
+        store.add_supplement_chunk(
+            question_id=question_id,
+            text=supplement_text,
+            topic=topic,
+            embedding=embedding,
+            teacher=user.get("sub", "teacher"),
+        )
+        store.mark_reviewed(question_id, supplement_text)
+        return {"ok": True, "message": "补充内容已入库"}
 
     # ── API v1: Materials ─────────────────────────────────
 
-    @app.post("/api/v1/materials")
-    async def api_upload_material(request: Request, user: dict = Depends(get_current_user)) -> JSONResponse:
+    async def _handle_upload(request: Request) -> JSONResponse:
+        """Shared upload logic for both API v1 and legacy admin routes."""
         settings.upload_dir.mkdir(parents=True, exist_ok=True)
         content_type = request.headers.get("content-type", "")
         if content_type.startswith("application/json"):
             payload = await request.json()
-            path = Path(payload["path"]).expanduser()
+            path = _safe_upload_path(payload["path"])
             if not path.exists():
                 raise HTTPException(status_code=404, detail=f"material path not found: {path}")
+            if path.stat().st_size > settings.max_upload_size:
+                raise HTTPException(status_code=413, detail=f"文件大小超过限制（最大 {settings.max_upload_size // 1048576}MB）")
             material_name = payload.get("name") or path.stem
         else:
             filename = request.headers.get("x-filename")
             if not filename:
                 raise HTTPException(status_code=400, detail="Provide X-Filename header or JSON body with path.")
+            content_length = int(request.headers.get("content-length", 0))
+            if content_length > settings.max_upload_size:
+                raise HTTPException(status_code=413, detail=f"文件大小超过限制（最大 {settings.max_upload_size // 1048576}MB）")
             safe_name = Path(unquote(filename)).name
             path = settings.upload_dir / safe_name
-            path.write_bytes(await request.body())
+            body = await request.body()
+            if len(body) > settings.max_upload_size:
+                raise HTTPException(status_code=413, detail=f"文件大小超过限制（最大 {settings.max_upload_size // 1048576}MB）")
+            path.write_bytes(body)
             material_name = unquote(request.headers.get("x-material-name") or Path(safe_name).stem)
         try:
             result = ingest_material(store=store, embedding_client=embedding_client, path=path, name=material_name)
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return JSONResponse(result)
+
+    @app.post("/api/v1/materials")
+    async def api_upload_material(request: Request, user: dict = Depends(get_current_user)) -> JSONResponse:
+        return await _handle_upload(request)
 
     @app.get("/api/v1/materials")
     def api_list_materials(user: dict = Depends(get_current_user)) -> list[dict[str, Any]]:
@@ -402,15 +780,20 @@ def create_app(
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["用户哈希", "问题", "知识点", "置信度", "反馈", "时间"])
-        with store._connection() as conn:
-            rows = conn.execute(
-                "SELECT user_id_hash, question, topic, confidence, feedback, created_at FROM questions ORDER BY created_at DESC"
-            ).fetchall()
-        for r in rows:
+        for r in store.export_all_questions():
             writer.writerow([r["user_id_hash"][:12], r["question"], r["topic"],
-                             r["confidence"], r["feedback"] or "", r["created_at"]])
+                             r["confidence"], r["feedback"], r["created_at"]])
         return Response(content=output.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": "attachment; filename=questions.csv"})
+
+    @app.get("/api/v1/export/report")
+    def api_export_report(
+        user: dict = Depends(get_current_user),
+        from_: str = Query(..., alias="from"),
+        to: str = Query(...),
+    ) -> dict[str, Any]:
+        """导出教学周报。"""
+        return store.teaching_report(from_, to)
 
     # ── Legacy admin routes (Basic Auth, Jinja2 fallback) ─
 
@@ -422,27 +805,7 @@ def create_app(
     @app.post("/admin/materials")
     async def admin_upload_material(request: Request) -> JSONResponse:
         check_admin_auth(request)
-        settings.upload_dir.mkdir(parents=True, exist_ok=True)
-        content_type = request.headers.get("content-type", "")
-        if content_type.startswith("application/json"):
-            payload = await request.json()
-            path = Path(payload["path"]).expanduser()
-            if not path.exists():
-                raise HTTPException(status_code=404, detail=f"material path not found: {path}")
-            material_name = payload.get("name") or path.stem
-        else:
-            filename = request.headers.get("x-filename")
-            if not filename:
-                raise HTTPException(status_code=400, detail="Provide X-Filename header or JSON body with path.")
-            safe_name = Path(unquote(filename)).name
-            path = settings.upload_dir / safe_name
-            path.write_bytes(await request.body())
-            material_name = unquote(request.headers.get("x-material-name") or Path(safe_name).stem)
-        try:
-            result = ingest_material(store=store, embedding_client=embedding_client, path=path, name=material_name)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return JSONResponse(result)
+        return await _handle_upload(request)
 
     @app.get("/admin/materials")
     def admin_list_materials(request: Request) -> list[dict[str, Any]]:
@@ -536,13 +899,9 @@ def create_app(
         output = io.StringIO()
         writer = csv.writer(output)
         writer.writerow(["用户哈希", "问题", "知识点", "置信度", "反馈", "时间"])
-        with store._connection() as conn:
-            rows = conn.execute(
-                "SELECT user_id_hash, question, topic, confidence, feedback, created_at FROM questions ORDER BY created_at DESC"
-            ).fetchall()
-        for r in rows:
+        for r in store.export_all_questions():
             writer.writerow([r["user_id_hash"][:12], r["question"], r["topic"],
-                             r["confidence"], r["feedback"] or "", r["created_at"]])
+                             r["confidence"], r["feedback"], r["created_at"]])
         return Response(content=output.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": "attachment; filename=questions.csv"})
 

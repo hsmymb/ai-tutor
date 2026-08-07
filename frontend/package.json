@@ -1,6 +1,6 @@
 {
-  "name": "art-design-pro",
-  "version": "0.0.0",
+  "name": "ai-tutor-frontend",
+  "version": "0.3.0",
   "type": "module",
   "engines": {
     "node": ">=20.19.0",
@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --open",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "vite build && vue-tsc --noEmit",
     "serve": "vite preview",
     "lint": "eslint",
     "fix": "eslint --fix",
@@ -66,6 +66,7 @@
     "file-saver": "^2.0.5",
     "highlight.js": "^11.10.0",
     "katex": "^0.16.45",
+    "dompurify": "^3.2.6",
     "marked": "^18.0.3",
     "mitt": "^3.0.1",
     "nprogress": "^0.2.0",
