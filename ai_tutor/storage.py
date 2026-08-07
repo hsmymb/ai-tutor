@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from .models import RetrievedChunk
+from .retrieval.models import RetrievedChunk
 
 
 def utc_now() -> str:
@@ -676,7 +676,7 @@ class SQLiteStore:
 
     def question_suggestions(self, uid_hash: str, limit: int = 4) -> list[dict[str, str]]:
         """基于用户历史推荐薄弱话题的示例问题。"""
-        from .chunking import TOPIC_KEYWORDS
+        from .retrieval.chunking import TOPIC_KEYWORDS
 
         with self._connection() as conn:
             # 找出用户提问较少的话题

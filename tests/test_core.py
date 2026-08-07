@@ -5,7 +5,7 @@ from pathlib import Path
 
 class ChunkingTests(unittest.TestCase):
     def test_chunks_keep_source_metadata_and_classify_control_topics(self):
-        from ai_tutor.chunking import chunk_text, classify_topic
+        from ai_tutor.retrieval.chunking import chunk_text, classify_topic
 
         text = (
             "第一章 自动控制系统概述。反馈控制通过比较输出量和给定量形成偏差。"
@@ -32,7 +32,7 @@ class ChunkingTests(unittest.TestCase):
 
 class RagTests(unittest.TestCase):
     def test_answers_with_sources_when_course_material_matches(self):
-        from ai_tutor.embeddings import HashingEmbeddingClient
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore
@@ -71,7 +71,7 @@ class RagTests(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_refuses_when_materials_do_not_support_question(self):
-        from ai_tutor.embeddings import HashingEmbeddingClient
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore
@@ -108,7 +108,7 @@ class RagTests(unittest.TestCase):
 
 class WeChatTests(unittest.TestCase):
     def test_signature_message_parsing_and_text_response(self):
-        from ai_tutor.wechat import parse_message, render_text_response, verify_signature
+        from ai_tutor.integrations.wechat import parse_message, render_text_response, verify_signature
 
         self.assertTrue(
             verify_signature(

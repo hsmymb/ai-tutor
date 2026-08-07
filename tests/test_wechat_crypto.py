@@ -12,7 +12,7 @@ class WeChatCryptoTests(unittest.TestCase):
     """测试微信消息 AES-128-CBC 加解密。"""
 
     def _make_crypto(self):
-        from ai_tutor.wechat import WeChatCrypto
+        from ai_tutor.integrations.wechat import WeChatCrypto
         # 生成一个 43 字符的 base64 EncodingAESKey（32 字节）
         raw_key = os.urandom(32)
         encoding_aes_key = base64.b64encode(raw_key).decode("utf-8")[:43]
@@ -51,7 +51,7 @@ class WeChatCryptoTests(unittest.TestCase):
 
     def test_decrypt_rejects_wrong_appid(self):
         """使用错误的 appid 解密应失败。"""
-        from ai_tutor.wechat import WeChatCrypto
+        from ai_tutor.integrations.wechat import WeChatCrypto
         raw_key = os.urandom(32)
         aes_key = base64.b64encode(raw_key).decode("utf-8")[:43]
 
@@ -94,7 +94,7 @@ class WeChatAccessTests(unittest.TestCase):
     """测试 WeChatMessage 解析和签名验证。"""
 
     def test_verify_signature(self):
-        from ai_tutor.wechat import verify_signature
+        from ai_tutor.integrations.wechat import verify_signature
         self.assertTrue(verify_signature(
             token="token123",
             timestamp="1710000000",
@@ -109,14 +109,14 @@ class WeChatAccessTests(unittest.TestCase):
         ))
 
     def test_compact_wechat_answer_truncates_long_text(self):
-        from ai_tutor.wechat import compact_wechat_answer
+        from ai_tutor.integrations.wechat import compact_wechat_answer
         long_text = "A" * 1000
         result = compact_wechat_answer(long_text, max_chars=100)
         self.assertLess(len(result), 120)
         self.assertIn("继续", result)
 
     def test_compact_wechat_answer_keeps_short_text(self):
-        from ai_tutor.wechat import compact_wechat_answer
+        from ai_tutor.integrations.wechat import compact_wechat_answer
         short_text = "根轨迹用于分析闭环极点。"
         result = compact_wechat_answer(short_text, max_chars=580)
         self.assertEqual(result, short_text)

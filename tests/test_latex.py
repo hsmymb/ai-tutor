@@ -6,7 +6,7 @@
 
 import unittest
 
-from ai_tutor.wechat import latex_to_plain
+from ai_tutor.integrations.wechat import latex_to_plain
 
 
 class StabilityCharacteristicEquationTests(unittest.TestCase):

@@ -9,7 +9,7 @@ from typing import Protocol
 
 import httpx
 
-from .models import RetrievedChunk
+from .retrieval.models import RetrievedChunk
 
 _DISCLAIMER_RE = re.compile(
     r"\n*\s*以上内容基于通用知识[，,]课程资料中暂未覆盖此部分[。.]?\s*$"

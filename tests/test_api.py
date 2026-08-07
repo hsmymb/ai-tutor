@@ -11,7 +11,7 @@ def _make_client():
     """创建测试用的 TestClient，使用内存数据库和 mock 依赖。"""
     from ai_tutor.app import create_app, create_access_token
     from ai_tutor.config import Settings
-    from ai_tutor.embeddings import HashingEmbeddingClient
+    from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
     from ai_tutor.llm import EchoLLMClient
     from ai_tutor.storage import SQLiteStore
 
@@ -68,7 +68,7 @@ class AppInitializationTests(unittest.TestCase):
     def test_create_app_creates_database_parent_directory(self):
         from ai_tutor.app import create_app
         from ai_tutor.config import Settings
-        from ai_tutor.embeddings import HashingEmbeddingClient
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.storage import SQLiteStore
 
@@ -270,7 +270,7 @@ class UploadSizeLimitTests(unittest.TestCase):
 
 class EmptyQuestionTests(unittest.TestCase):
     def test_empty_question_returns_helpful_message(self):
-        from ai_tutor.embeddings import HashingEmbeddingClient
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore
@@ -294,7 +294,7 @@ class EmptyQuestionTests(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_whitespace_only_question_returns_helpful_message(self):
-        from ai_tutor.embeddings import HashingEmbeddingClient
+        from ai_tutor.retrieval.embeddings import HashingEmbeddingClient
         from ai_tutor.llm import EchoLLMClient
         from ai_tutor.rag import RagService
         from ai_tutor.storage import SQLiteStore

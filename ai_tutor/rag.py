@@ -3,10 +3,11 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
-from .chunking import classify_topic
-from .embeddings import EmbeddingClient
+from .retrieval.chunking import classify_topic
+from .retrieval.embeddings import EmbeddingClient
 from .llm import LLMClient
-from .models import AnswerResult, RetrievedChunk
+from .models import AnswerResult
+from .retrieval.models import RetrievedChunk
 from .storage import SQLiteStore
 
 logger = logging.getLogger("ai_tutor.rag")

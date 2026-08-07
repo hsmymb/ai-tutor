@@ -27,13 +27,13 @@ from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
 from .config import Settings
-from .embeddings import EmbeddingClient, default_embedding_client
-from .ingestion import ingest_material
+from .retrieval.embeddings import EmbeddingClient, default_embedding_client
+from .retrieval.ingestion import ingest_material
 from .llm import LLMClient, default_llm_client
 from .rag import RagService
 from .storage import SQLiteStore, user_hash
-from .wechat import WeChatCrypto, compact_wechat_answer, help_text, parse_message, render_text_response, verify_signature
-from .wx_miniprogram import MiniProgramClient
+from .integrations.wechat import WeChatCrypto, compact_wechat_answer, help_text, parse_message, render_text_response, verify_signature
+from .integrations.miniprogram import MiniProgramClient
 
 
 class AskRequest(BaseModel):
