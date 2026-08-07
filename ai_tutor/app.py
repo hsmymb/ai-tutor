@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import concurrent.futures
+import asyncio
 import csv
 import io
 import json
@@ -21,50 +21,27 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
-from pydantic import BaseModel, Field
+from langgraph.checkpoint.memory import MemorySaver
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
+from .agent.graph import build_agent_graph
+from .agent.service import AgentApplication
+from .agent.tools import build_course_retrieval_tool, build_runtime_memory_recall_tool, control_math
+from .api.dependencies import create_access_token, verify_access_token
+from .api.routes.ask import create_ask_router
+from .api.schemas import LoginRequest
 from .config import Settings
+from .integrations.llm import DeterministicModelGateway, ModelGateway, default_model_gateway
+from .observability import TelemetryRecorder
+from .persistence.checkpoints import CheckpointManager
 from .retrieval.embeddings import EmbeddingClient, default_embedding_client
 from .retrieval.ingestion import ingest_material
+from .retrieval.service import RetrievalService
 from .llm import LLMClient, default_llm_client
-from .rag import RagService
 from .storage import SQLiteStore, user_hash
 from .integrations.wechat import WeChatCrypto, compact_wechat_answer, help_text, parse_message, render_text_response, verify_signature
 from .integrations.miniprogram import MiniProgramClient
-
-
-class AskRequest(BaseModel):
-    question: str = Field(..., min_length=1, max_length=2000)
-    user_id: str = "api-user"
-
-
-class LoginRequest(BaseModel):
-    username: str
-    password: str
-
-
-
-# ── JWT utilities ──────────────────────────────────────────
-
-def create_access_token(data: dict, secret: str, expires_delta: timedelta = timedelta(hours=24)) -> str:
-    to_encode = data.copy()
-    to_encode["exp"] = datetime.now(timezone.utc) + expires_delta
-    return jwt.encode(to_encode, secret, algorithm="HS256")
-
-
-def verify_access_token(token: str, secret: str) -> dict:
-    try:
-        payload = jwt.decode(token, secret, algorithms=["HS256"])
-        return payload
-    except JWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
 
 
 # ── App factory ────────────────────────────────────────────
@@ -75,19 +52,47 @@ def create_app(
     store: SQLiteStore | None = None,
     embedding_client: EmbeddingClient | None = None,
     llm_client: LLMClient | None = None,
+    model_gateway: ModelGateway | None = None,
+    agent_application: AgentApplication | Any | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     store = store or SQLiteStore(settings.database_path)
     embedding_client = embedding_client or default_embedding_client()
+    supplied_llm_client = llm_client is not None
     llm_client = llm_client or default_llm_client()
-    rag_service = RagService(
+    retrieval_service = RetrievalService(
         store=store,
         embedding_client=embedding_client,
-        llm_client=llm_client,
         confidence_threshold=settings.confidence_threshold,
         topic_boost=settings.topic_boost,
     )
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=settings.thread_pool_workers)
+    gateway = model_gateway or (
+        DeterministicModelGateway() if supplied_llm_client else default_model_gateway()
+    )
+    telemetry = TelemetryRecorder(store)
+
+    def _build_agent_application(checkpointer: Any) -> AgentApplication:
+        tools = [
+            build_course_retrieval_tool(retrieval_service),
+            control_math,
+            build_runtime_memory_recall_tool(store, decay_rate=settings.memory_decay_rate),
+        ]
+        graph = build_agent_graph(
+            model_gateway=gateway,
+            tools=tools,
+            store=store,
+            embedding_client=embedding_client,
+            checkpointer=checkpointer,
+            max_tool_steps=settings.max_tool_steps,
+            max_repairs=settings.max_repairs,
+            recent_turns=settings.recent_turns,
+        )
+        return AgentApplication(graph, store, telemetry, settings)
+
+    injected_agent_application = agent_application is not None
+    agent_holder = {"application": agent_application or _build_agent_application(MemorySaver())}
+    checkpoint_manager = CheckpointManager(settings.checkpoint_path)
+    background_tasks: set[asyncio.Task[Any]] = set()
 
     def _safe_upload_path(raw_path: str) -> Path:
         """校验路径必须在 upload_dir 内，防止路径穿越攻击。"""
@@ -238,10 +243,21 @@ def create_app(
         if not warnings:
             logger.info("  所有配置项检查通过 ✓")
 
-        yield
+        checkpoint_started = False
+        if not injected_agent_application:
+            await checkpoint_manager.__aenter__()
+            checkpoint_started = True
+            agent_holder["application"] = _build_agent_application(checkpoint_manager.saver)
 
-        # shutdown
-        executor.shutdown(wait=False)
+        try:
+            yield
+        finally:
+            # shutdown
+            for task in background_tasks:
+                task.cancel()
+            if checkpoint_started:
+                await checkpoint_manager.__aexit__(None, None, None)
+            store.close()
 
     app = FastAPI(title="AI智控 - 自动控制原理答疑助手", version="0.3.0", lifespan=lifespan)
 
@@ -427,39 +443,67 @@ def create_app(
         except HTTPException:
             return _wrap_wechat_reply(render_text_response(message, "提问太频繁了，请稍等一会儿再试。"), timestamp, nonce, msg_signature)
 
-        future = executor.submit(rag_service.answer, content, user_id=message.from_user)
+        thread_id = f"wechat:{user_hash(message.from_user)}"
+        task = asyncio.create_task(
+            agent_holder["application"].answer(
+                content,
+                user_id=message.from_user,
+                thread_id=thread_id,
+                channel="wechat",
+            )
+        )
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
         try:
-            result = future.result(timeout=settings.wechat_sync_timeout_seconds)
+            result = await asyncio.wait_for(
+                asyncio.shield(task),
+                timeout=settings.wechat_sync_timeout_seconds,
+            )
             full_answer = result.answer
             compact_answer = compact_wechat_answer(full_answer, max_chars=settings.wechat_answer_max_chars)
             if compact_answer != full_answer:
                 store.cache_pending_answer(message.from_user, content, result.as_dict())
             return _wrap_wechat_reply(render_text_response(message, compact_answer), timestamp, nonce, msg_signature)
-        except concurrent.futures.TimeoutError:
-            future.add_done_callback(
-                lambda done: store.cache_pending_answer(message.from_user, content, done.result().as_dict())
-            )
+        except asyncio.TimeoutError:
+            def cache_background_result(done: asyncio.Task[Any]) -> None:
+                try:
+                    payload = done.result().as_dict()
+                except asyncio.CancelledError:
+                    return
+                except Exception:
+                    _logger.exception("微信公众号后台问答失败")
+                    payload = {
+                        "answer": "本次回答暂时无法完成，请稍后重新提问。",
+                        "topic": "unknown",
+                        "confidence": "low",
+                        "answered_from_materials": False,
+                        "sources": [],
+                        "thread_id": thread_id,
+                    }
+                store.cache_pending_answer(message.from_user, content, payload)
+
+            task.add_done_callback(cache_background_result)
             return _wrap_wechat_reply(
                 render_text_response(message, "已收到问题，正在结合课程资料生成答案。稍后发送「继续」查看结果。"),
+                timestamp, nonce, msg_signature,
+            )
+        except Exception:
+            _logger.exception("微信公众号同步问答失败")
+            return _wrap_wechat_reply(
+                render_text_response(message, "本次回答暂时无法完成，请稍后重新提问。"),
                 timestamp, nonce, msg_signature,
             )
 
     # ── Public API ────────────────────────────────────────
 
-    @app.post("/api/v1/ask")
-    async def api_ask(payload: AskRequest, token: str | None = Depends(oauth2_scheme)) -> dict[str, Any]:
-        user_id = payload.user_id
-        if token:
-            try:
-                token_data = verify_access_token(token, settings.jwt_secret)
-                user_id = token_data.get("sub", payload.user_id)
-            except Exception as exc:
-                _logging.getLogger("ai_tutor.auth").debug("JWT 验证失败，降级为请求体 user_id: %s", exc)
-        _check_rate_limit(f"ask:{user_id}")
-        import asyncio
-        loop = asyncio.get_running_loop()
-        result = await loop.run_in_executor(executor, lambda: rag_service.answer(payload.question, user_id=user_id))
-        return result.as_dict()
+    app.include_router(
+        create_ask_router(
+            get_agent_application=lambda: agent_holder["application"],
+            oauth2_scheme=oauth2_scheme,
+            jwt_secret=settings.jwt_secret,
+            check_rate_limit=_check_rate_limit,
+        )
+    )
 
     @app.get("/api/v1/similar-questions")
     def api_similar_questions(
