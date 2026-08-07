@@ -225,6 +225,113 @@ class SQLiteStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def get_summary(self, thread_id_hash: str) -> dict[str, Any] | None:
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversation_summaries WHERE thread_id_hash = ?",
+                (thread_id_hash,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def upsert_summary(
+        self,
+        thread_id_hash: str,
+        summary: str,
+        *,
+        through_message_count: int,
+        updated_at: str | None = None,
+    ) -> None:
+        with self._connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO conversation_summaries (
+                    thread_id_hash, summary, through_message_count, updated_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(thread_id_hash) DO UPDATE SET
+                    summary = excluded.summary,
+                    through_message_count = excluded.through_message_count,
+                    updated_at = excluded.updated_at
+                """,
+                (thread_id_hash, summary[:4000], through_message_count, updated_at or utc_now()),
+            )
+
+    def upsert_entity(
+        self,
+        *,
+        user_id_hash: str,
+        entity_key: str,
+        entity_type: str,
+        value: Any,
+        importance: float,
+        seen_at: str | None = None,
+    ) -> None:
+        timestamp = seen_at or utc_now()
+        bounded_importance = max(0.0, min(float(importance), 1.0))
+        with self._connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO conversation_entities (
+                    user_id_hash, entity_key, entity_type, value_json, importance,
+                    first_seen_at, last_seen_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id_hash, entity_key) DO UPDATE SET
+                    entity_type = excluded.entity_type,
+                    value_json = excluded.value_json,
+                    importance = excluded.importance,
+                    last_seen_at = excluded.last_seen_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    user_id_hash,
+                    entity_key,
+                    entity_type,
+                    json.dumps(value, ensure_ascii=False, sort_keys=True),
+                    bounded_importance,
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+
+    def list_entities(self, user_id_hash: str) -> list[dict[str, Any]]:
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT entity_key, entity_type, value_json, importance,
+                       first_seen_at, last_seen_at, updated_at
+                FROM conversation_entities
+                WHERE user_id_hash = ?
+                ORDER BY updated_at DESC, entity_key
+                """,
+                (user_id_hash,),
+            ).fetchall()
+        return [
+            {
+                "entity_key": row["entity_key"],
+                "entity_type": row["entity_type"],
+                "value": json.loads(row["value_json"]),
+                "importance": float(row["importance"]),
+                "first_seen_at": row["first_seen_at"],
+                "last_seen_at": row["last_seen_at"],
+                "updated_at": row["updated_at"],
+            }
+            for row in rows
+        ]
+
+    def prune_entities(
+        self,
+        *,
+        retention_days: int,
+        now: datetime | None = None,
+    ) -> int:
+        cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=retention_days)
+        with self._connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM conversation_entities WHERE updated_at < ?",
+                (cutoff.isoformat(),),
+            )
+        return int(cursor.rowcount)
+
     def add_material(self, name: str, source_file: str, file_type: str) -> int:
         with self._connection() as conn:
             cursor = conn.execute(
