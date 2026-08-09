@@ -1,82 +1,97 @@
-# AI智控 — 微信公众号《自动控制原理》AI 答疑助手
+# AI智控 — LangGraph 自动控制原理教学 Agent
 
-基于 RAG（检索增强生成）的轻量级教学辅助系统，将《自动控制原理》课程资料接入微信公众号，实现智能答疑、资料引用和学情统计。
+面向《自动控制原理》课程的多渠道教学助手。后端以 LangGraph 编排受控 ReAct 流程，统一服务 FastAPI、微信公众号和 UniApp 微信小程序；教师可通过 Vue 管理后台维护课程资料、复核答案并查看聚合学情。
 
-## 功能特性
+## 核心能力
 
-- **微信公众号集成** — 通过公众号消息回调自动回答学生提问
-- **RAG 智能答疑** — 检索课程资料后生成带引用的精准回答
-- **多格式资料入库** — 支持 PDF / PPTX 课件自动解析与向量化
-- **管理后台** — 资料上传、问答记录查看、学情分析、CSV 导出
-- **本地演示模式** — 无 API Key 时自动使用假模型，方便流程演示
+- LangGraph 有界推理：课程相关性路由、最多 6 次工具调用、答案核验、一次修复及故障回退。
+- 课程资料检索：PDF/PPTX 提取、分块、本地 SQLite 向量检索和来源引用。
+- 控制理论计算：白名单 SymPy 工具支持传递函数、极点零点、稳态误差、Routh 表和基础方程。
+- 三级记忆：最近 8 轮消息、滚动摘要、带重要度和时间衰减的实体记忆。
+- 渠道一致性：API、公众号同步窗口与“继续”取回、小程序稳定 thread ID。
+- 可观测与隐私：节点级运行轨迹、失败类型和耗时；OpenID、线程标识和密钥不以原文写入统计轨迹。
+- 离线演示：未配置 DeepSeek/DashScope Key 时自动使用确定性模型和本地哈希向量。
 
-## 项目结构
+## 目录结构
 
-```
+```text
 ai_tutor/
-├── __main__.py        # 启动入口
-├── app.py             # FastAPI 路由与应用工厂
-├── rag.py             # RAG 核心服务（检索 + 生成）
-├── storage.py         # SQLite 持久化与向量检索
-├── embeddings.py      # DashScope 向量嵌入
-├── llm.py             # DeepSeek 大语言模型客户端
-├── chunking.py        # 文本切块与知识点分类
-├── extractors.py      # PDF / PPTX 文本提取
-├── ingestion.py       # 资料入库流水线
-├── wechat.py          # 微信签名校验与 XML 解析
-├── config.py          # 环境变量配置
-├── models.py          # 数据模型定义
-├── static/admin.css   # 管理后台样式
-└── templates/admin.html  # 管理后台模板
+├── agent/                 # StateGraph、节点、状态、服务和工具
+├── api/                   # 认证、中间件、限流和拆分后的路由
+├── integrations/          # DeepSeek、微信公众号、小程序适配
+├── persistence/           # 业务仓储、统计仓储、迁移和 checkpointer
+├── retrieval/             # 抽取、切块、embedding、检索与入库
+├── app.py                 # FastAPI 依赖装配与生命周期
+└── observability.py       # 脱敏 Agent telemetry
+frontend/                  # Vue 3 管理后台
+miniprogram/               # UniApp 微信小程序
+tests/                     # 单元、图路径、API、渠道、隐私测试
 ```
 
 ## 快速启动
 
-```bash
-python -m venv .venv
-source .venv/Scripts/activate  # Windows: .venv\Scripts\Activate.ps1
+推荐使用已有 Conda 环境：
+
+```powershell
+conda activate ass
 pip install -r requirements.txt
-cp .env.example .env           # Windows: copy .env.example .env
+Copy-Item .env.example .env
 python -m ai_tutor
 ```
 
-启动后访问：
+无 Conda 环境时可使用 `.venv`。服务默认监听 `http://127.0.0.1:8001`：
 
-- 管理后台：http://127.0.0.1:8000/admin
-- 健康检查：http://127.0.0.1:8000/health
+- 健康检查：`/health`、`/health/ready`
+- OpenAPI：`/docs`
+- 管理入口：`/admin`，跳转至 Vue 的 `/ai-tutor/qa`
+- 学生问答：`POST /api/v1/ask`
+- 微信回调：`/wechat/callback`
 
-## 环境变量
+管理后台：
 
-在项目根目录创建 `.env` 文件（参考 `.env.example`）：
-
-| 变量 | 说明 | 必填 |
-|------|------|------|
-| `WECHAT_TOKEN` | 公众号后台配置的 Token | 是 |
-| `DEEPSEEK_API_KEY` | DeepSeek API Key | 否（缺省为演示模式） |
-| `DASHSCOPE_API_KEY` | 阿里云百炼 DashScope API Key | 否（缺省为演示模式） |
-| `AI_TUTOR_DB` | SQLite 数据库路径，默认 `data/ai_tutor.db` | 否 |
-| `AI_TUTOR_UPLOAD_DIR` | 上传文件目录，默认 `data/uploads` | 否 |
-
-## 公众号配置
-
-1. 在公众号后台启用服务器配置。
-2. URL 填写公网可访问地址，如 `https://你的域名/wechat/callback`。
-3. Token 与 `.env` 中的 `WECHAT_TOKEN` 保持一致。
-4. MVP 阶段建议选明文消息模式。
-
-本地开发可用内网穿透工具将 `http://127.0.0.1:8000` 暴露为 HTTPS 地址。
-
-## 测试
-
-```bash
-python -m unittest discover -s tests -v
+```powershell
+Set-Location frontend
+npm install
+npm run dev
 ```
 
-测试覆盖：课程资料切块与知识点分类、有依据回答与无依据拒答、微信签名校验与 XML 解析、学情统计（不含个人 OpenID）。
+微信小程序生产构建：
 
-## 后续规划
+```powershell
+Set-Location miniprogram
+npm install
+npm run build:mp-weixin
+```
 
-- 迁移至 PostgreSQL + pgvector
-- 教师审核知识库补充流程
-- 题库、作业解析与章节学习路径
-- 小程序端接入
+## 配置
+
+完整模板见 `.env.example`。关键变量：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DEEPSEEK_API_KEY` | 空 | 空值启用确定性本地模型 |
+| `DASHSCOPE_API_KEY` | 空 | 空值启用本地哈希 embedding |
+| `LANGGRAPH_CHECKPOINT_DB` | `data/langgraph_checkpoints.db` | 会话检查点数据库 |
+| `AGENT_MAX_TOOL_STEPS` | `6` | 单次图运行的工具预算 |
+| `AGENT_MAX_REPAIRS` | `1` | 核验失败后的最大修复次数 |
+| `AGENT_RECENT_TURNS` | `8` | 保留的最近对话轮数 |
+| `AGENT_GRAPH_TIMEOUT_SECONDS` | `45.0` | 整体图超时 |
+| `ADMIN_FRONTEND_URL` | `/ai-tutor/qa` | `/admin` 跳转目标 |
+| `WECHAT_SYNC_TIMEOUT_SECONDS` | `4.2` | 公众号同步回答窗口 |
+| `JWT_SECRET` | 开发默认值 | 生产环境必须替换 |
+
+## 验证
+
+```powershell
+conda run -n ass python -m unittest discover -s tests -v
+Set-Location frontend; npm run build
+Set-Location ..\miniprogram; npm run build:mp-weixin
+```
+
+详细运行、数据保留和回滚说明见 [LangGraph 运维手册](docs/langgraph-operations.md)。
+
+## 当前边界
+
+- 向量检索仍使用 SQLite 全表扫描和余弦相似度；迁移建议见 `docs/pgvector-migration-plan.md`。
+- 仅支持可复制文本的 PDF 和 `.pptx`；扫描 PDF 需先 OCR，旧 `.ppt` 需先转换。
+- 未通过独立评测集验证前，不宣称固定召回率、幻觉率或 Token 降幅。

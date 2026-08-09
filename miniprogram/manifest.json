@@ -1,0 +1,19 @@
+{
+  "name": "AI智控",
+  "appid": "",
+  "description": "自动控制原理AI答疑助手",
+  "versionName": "0.3.0",
+  "versionCode": "100",
+  "transformPx": false,
+  "vueVersion": "3",
+  "mp-weixin": {
+    "appid": "",
+    "setting": {
+      "urlCheck": true,
+      "es6": true,
+      "postcss": true,
+      "minified": true
+    },
+    "usingComponents": true
+  }
+}

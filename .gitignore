@@ -10,14 +10,16 @@ dist/
 # Virtual environment
 .venv/
 
+# Isolated Git worktrees
+.worktrees/
+
 # Environment secrets
 .env
 
 # Runtime data
 data/
 
-# Vendored dependencies
-.codex_deps/
+node_modules/
 
 # Claude Code
 .claude/
